@@ -18,28 +18,11 @@ Popup {
     function show(key) {
         page = key
         open()
-        Qt.callLater(focusInput)
+        Qt.callLater(focusInput, body.item)
     }
-    function focusInput() {
-        if (!visible)
-            return
-        const name = ({history: "search", model: "name", rename: "name", workspace: "workspaceName",
-                       worktree: "branchName", commit: "commitMessage"})[page]
-        if (!name)
-            return
-        function find(item) {
-            if (item.objectName === name) {
-                item.forceActiveFocus()
-                if (page === "rename" || page === "model")
-                    item.selectAll()
-                return true
-            }
-            for (const child of item.children)
-                if (find(child))
-                    return true
-            return false
-        }
-        find(body)
+    function focusInput(form: var) {
+        if (visible && form && form === body.item && form.focusInitial)
+            form.focusInitial()
     }
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -84,6 +67,10 @@ Popup {
         ColumnLayout {
             id: form
             readonly property bool model: dialog.page === "model"
+            function focusInitial() {
+                name.forceActiveFocus()
+                name.selectAll()
+            }
             function save() {
                 if (model)
                     dialog.desk.configure(name.text, !!dialog.current.writable, dialog.current.effort || "")
@@ -174,13 +161,14 @@ Popup {
                     [qsTr("切换侧栏"), T.ctrl + "+B"], [qsTr("切换文件面板"), T.ctrl + "+Shift+D"],
                     [qsTr("聚焦输入框"), T.ctrl + "+L"], [qsTr("运行命令"), T.ctrl + "+`"],
                     [qsTr("设置"), T.ctrl + "+,"], [qsTr("发送 / 换行"), "Enter / Shift+Enter"],
-                    [qsTr("关闭面板或停止生成"), "Esc"]
+                    [qsTr("刷新文件和变更"), "F5"], [qsTr("关闭面板或停止生成"), "Esc"]
                 ]
                 delegate: RowLayout {
+                    id: shortcut
                     required property var modelData
                     Layout.fillWidth: true
-                    LabelText { text: modelData[0]; size: 13; Layout.fillWidth: true }
-                    LabelText { text: modelData[1]; color: T.muted; size: 12; font.family: T.mono }
+                    LabelText { text: shortcut.modelData[0]; size: 13; Layout.fillWidth: true }
+                    LabelText { text: shortcut.modelData[1]; color: T.muted; size: 12; font.family: T.mono }
                 }
             }
         }

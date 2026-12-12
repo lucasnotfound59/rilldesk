@@ -6,6 +6,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: form
     required property var dialog
+    function focusInitial() { title.forceActiveFocus() }
     readonly property var desk: dialog.shell.desk
     property int project: desk.current.project
     property string agent: desk.current.agent
@@ -78,7 +79,6 @@ ColumnLayout {
         maximumLength: 96
         placeholderText: qsTr("留空时使用第一条消息")
         onAccepted: form.create()
-        Component.onCompleted: forceActiveFocus()
     }
     RowLayout {
         Layout.fillWidth: true

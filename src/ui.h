@@ -6,6 +6,9 @@
 #include <QQmlApplicationEngine>
 #include <QStyleHints>
 #include <QIcon>
+#include <QQuickWindow>
+#include <QScreen>
+#include <QSettings>
 #include "workbench.h"
 #include "language.h"
 
@@ -32,4 +35,37 @@ inline void loadUi(QQmlApplicationEngine &engine, Workbench &desk, Language &lan
     engine.setInitialProperties({{"desk", QVariant::fromValue(&desk)},
                                  {"language", QVariant::fromValue(&language)}});
     engine.load(QUrl("qrc:/qml/Main.qml"));
+}
+
+// Persist logical dimensions only. The window manager chooses a visible position
+// on the current screen, including after a monitor or scale factor changes.
+inline void restoreLayout(QQuickWindow &window) {
+    QSettings prefs;
+    prefs.beginGroup("layout");
+    const auto saved = prefs.value("size").toSize();
+    if (saved.isValid() && window.screen())
+        window.resize(saved.boundedTo(window.screen()->availableSize()).expandedTo(window.minimumSize()));
+    window.setProperty("sideWidth", qBound(218, prefs.value("sideWidth", 272).toInt(), 390));
+    window.setProperty("reviewWidth", qBound(264, prefs.value("reviewWidth", 322).toInt(), 530));
+    window.setProperty("groupByProject", prefs.value("groupByProject", false));
+    if (!window.property("narrow").toBool())
+        window.setProperty("sideOpen", prefs.value("sideOpen", true));
+    if (!window.property("compact").toBool())
+        window.setProperty("reviewOpen", prefs.value("reviewOpen", true));
+    if (prefs.value("maximized").toBool())
+        window.setWindowState(Qt::WindowMaximized);
+}
+
+inline void saveLayout(const QQuickWindow &window) {
+    QSettings prefs;
+    prefs.beginGroup("layout");
+    if (window.windowState() == Qt::WindowNoState)
+        prefs.setValue("size", window.size());
+    prefs.setValue("maximized", window.windowState() == Qt::WindowMaximized);
+    for (const auto *name : {"groupByProject", "sideWidth", "reviewWidth"})
+        prefs.setValue(name, window.property(name));
+    if (!window.property("narrow").toBool())
+        prefs.setValue("sideOpen", window.property("sideOpen"));
+    if (!window.property("compact").toBool())
+        prefs.setValue("reviewOpen", window.property("reviewOpen"));
 }

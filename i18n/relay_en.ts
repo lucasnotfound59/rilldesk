@@ -680,6 +680,10 @@ To work with a local agent, add a project and check your configuration in Settin
         <translation>Run command</translation>
     </message>
     <message>
+        <source>请等待当前 Git 操作完成。</source>
+        <translation>Wait for the current Git operation to finish.</translation>
+    </message>
+    <message>
         <source>添加本地项目</source>
         <translation>Add local project</translation>
     </message>
@@ -1503,6 +1507,10 @@ const page = await list({ limit: 20, after: cursor });
     <message>
         <source>关闭面板或停止生成</source>
         <translation>Dismiss panel or stop generation</translation>
+    </message>
+    <message>
+        <source>刷新文件和变更</source>
+        <translation>Refresh files and changes</translation>
     </message>
 </context>
 <context>

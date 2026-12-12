@@ -43,8 +43,8 @@ struct Change {
 struct Node {
     QString path;
     QString name;
-    Change change;
-    QList<int> children;
+    Change change{};
+    QList<int> children{};
     qsizetype prefixLength = 0;
     int depth = -1;
     bool matches = true;
@@ -191,7 +191,7 @@ QList<Node> tree(const QStringList &files, const QVariantList &changes, bool cha
 
 struct Expansion {
     enum Mode { Root, All, None } mode;
-    QHash<QString, bool> overrides;
+    QHash<QString, bool> overrides{};
 
     bool open(const Node &node) const {
         const bool initial = mode == All || (mode == Root && node.depth == 0);

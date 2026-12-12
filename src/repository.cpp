@@ -33,10 +33,10 @@ enum class Action { Scan, Inspect, Stage, Unstage, Commit, Worktree };
 
 struct Request {
     Action action;
-    QString path;
-    QString mode;
-    QVariantMap change;
-    QByteArray index;
+    QString path{};
+    QString mode{};
+    QVariantMap change{};
+    QByteArray index{};
     bool readOnly() const { return action == Action::Scan || action == Action::Inspect; }
 };
 
@@ -93,7 +93,7 @@ private:
         bool allowFailure = false;
         bool write = false;
         bool preview = false;
-        QByteArray input;
+        QByteArray input{};
     };
 
     Output git(const QStringList &args, const Options &options) const;
@@ -657,6 +657,7 @@ QVariantList Repository::changes() const { return state->view.changes; }
 QVariantList Repository::commits() const { return state->view.commits; }
 QString Repository::error() const { return state->error; }
 bool Repository::busy() const { return state->active; }
+bool Repository::writing() const { return state->active && !state->current.readOnly(); }
 QVariantMap Repository::preview() const { return state->preview; }
 
 void Repository::open(const QString &directory) {

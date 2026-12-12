@@ -6,6 +6,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: form
     required property var dialog
+    function focusInitial() { input.forceActiveFocus() }
     readonly property var repo: dialog.shell.repo
     readonly property bool commit: dialog.page === "commit"
     readonly property var staged: repo.changes.filter(f => f.staged)
@@ -75,7 +76,6 @@ ColumnLayout {
             placeholderText: form.commit ? qsTr("提交说明") : qsTr("分支名")
             Layout.fillWidth: true
             enabled: !form.submitted
-            Component.onCompleted: forceActiveFocus()
             onAccepted: form.apply()
         }
         ActionButton {

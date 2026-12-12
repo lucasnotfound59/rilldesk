@@ -146,7 +146,9 @@ private slots:
             QVERIFY(repo.preview().value("text").toString().contains("+new\n+line\n"));
             QCOMPARE(repo.preview().value("lines").toList().size(), 3);
             repo.setStaged(path, true);
+            QVERIFY(repo.writing());
             QTRY_VERIFY(!repo.busy());
+            QVERIFY(!repo.writing());
             QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
             QCOMPARE(git({"ls-files", "-z"}), path.toUtf8() + '\0');
             QVERIFY(findChange(repo, path)["staged"].toBool());

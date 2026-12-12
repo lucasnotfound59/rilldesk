@@ -32,6 +32,7 @@ public:
     QVariantList commits() const;
     QString error() const;
     bool busy() const;
+    Q_INVOKABLE bool writing() const;
     QVariantMap preview() const;
 
     // Empty directory detaches. No read from the previous project is published.

@@ -405,6 +405,33 @@ private slots:
     }
 
 
+    void layoutPreferences() {
+        QSettings().remove("layout");
+        QQuickWindow original;
+        original.resize(935, 670);
+        original.setProperty("sideWidth", 318);
+        original.setProperty("reviewWidth", 396);
+        original.setProperty("groupByProject", true);
+        original.setProperty("sideOpen", true);
+        original.setProperty("reviewOpen", false);
+        saveLayout(original);
+        // A temporary overlay in a narrow window must not replace either desktop choice.
+        original.setProperty("narrow", true);
+        original.setProperty("compact", true);
+        original.setProperty("sideOpen", false);
+        original.setProperty("reviewOpen", true);
+        saveLayout(original);
+        QQuickWindow restored;
+        restoreLayout(restored);
+        QCOMPARE(restored.size(), original.size().boundedTo(restored.screen()->availableSize()));
+        QCOMPARE(restored.property("sideWidth").toInt(), 318);
+        QCOMPARE(restored.property("reviewWidth").toInt(), 396);
+        QVERIFY(restored.property("groupByProject").toBool());
+        QVERIFY(restored.property("sideOpen").toBool());
+        QVERIFY(!restored.property("reviewOpen").toBool());
+        QSettings().remove("layout");
+    }
+
     void languageChoice() {
         QSettings().remove("ui/language");
         {

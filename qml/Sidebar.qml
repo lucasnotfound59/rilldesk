@@ -8,7 +8,7 @@ Rectangle {
     required property var shell
     readonly property var desk: shell.desk
     readonly property var current: shell.current
-    property bool byProject: false
+    readonly property bool byProject: shell.groupByProject
     property bool searching: false
     property var collapsed: ({})
     color: T.surface
@@ -218,7 +218,7 @@ Rectangle {
                                 onClicked: bar.shell.choices(this, [
                                     {key: "status", label: qsTr("按状态分组"), icon: "circle-dot", checked: !bar.byProject},
                                     {key: "project", label: qsTr("按项目分组"), icon: "folder", checked: bar.byProject}
-                                ], key => bar.byProject = (key === "project"))
+                                ], key => bar.shell.groupByProject = (key === "project"))
                             }
                             Glyph {
                                 visible: fold.visible && (fold.hovered || !!bar.collapsed[entry.modelData.key])

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: page
     required property var dialog
+    function focusInitial() { term.forceActiveFocus() }
     readonly property var desk: dialog.shell.desk
     property var results: []
     property bool waiting: false
@@ -39,7 +40,7 @@ ColumnLayout {
         }
     }
     Timer { id: timer; interval: 160; onTriggered: page.refresh() }
-    Component.onCompleted: { refresh(); term.forceActiveFocus() }
+    Component.onCompleted: refresh()
     Connections {
         target: page.dialog.shell.language
         function onChanged() { page.refresh() }

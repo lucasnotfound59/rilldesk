@@ -23,6 +23,7 @@ ApplicationWindow {
     readonly property bool compact: width < 1110
     property bool sideOpen: !narrow
     property bool reviewOpen: !compact
+    property bool groupByProject: false
     property int sideWidth: 272
     property int reviewWidth: 322
     readonly property bool modalOpen: dialogs.visible || picker.visible || menu.visible
@@ -128,7 +129,10 @@ ApplicationWindow {
             close()
     }
     onClosing: close => {
-        if (!quitting && desk.anyRunning) {
+        if (repo.writing()) {
+            close.accepted = false
+            root.toast(qsTr("请等待当前 Git 操作完成。"))
+        } else if (!quitting && desk.anyRunning) {
             close.accepted = false
             dialog("quit")
         }
@@ -136,6 +140,15 @@ ApplicationWindow {
     onNarrowChanged: sideOpen = !narrow
     onCompactChanged: reviewOpen = !compact
     Component.onCompleted: previousWorkspace = current.workspace
+    onActiveChanged: {
+        if (active && !demo && !repo.busy)
+            refreshTimer.restart()
+    }
+    Timer {
+        id: refreshTimer
+        interval: 350
+        onTriggered: if (root.active && !root.demo && !root.repo.busy) root.repo.refresh()
+    }
     Connections {
         target: root.desk
         function onSelected() {
@@ -170,6 +183,7 @@ ApplicationWindow {
         options: FolderDialog.DontUseNativeDialog
         onAccepted: root.desk.openProject(selectedFolder)
     }
+    Shortcut { enabled: !root.modalOpen && !root.demo; sequence: "F5"; onActivated: root.repo.refresh() }
     Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+K"; onActivated: root.dialog("history") }
     Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+N"; onActivated: root.dialog("workspace") }
     Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+T"; onActivated: root.desk.addTab(root.current.agent) }
@@ -261,7 +275,6 @@ ApplicationWindow {
     WorkbenchDialogs { id: dialogs; shell: root }
     ChoiceMenu { id: menu }
     Rectangle {
-        id: toast
         parent: Overlay.overlay
         z: 20
         anchors.horizontalCenter: parent.horizontalCenter

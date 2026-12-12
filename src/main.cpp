@@ -44,6 +44,10 @@ int main(int argc, char **argv) {
         if (engine.rootObjects().isEmpty())
             return 1;
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        if (database != ":memory:" && !parser.isSet("size")) {
+            restoreLayout(*window);
+            QObject::connect(&app, &QCoreApplication::aboutToQuit, window, [window] { saveLayout(*window); });
+        }
         const auto size = parser.value("size").split('x');
         if (size.size() == 2 && size[0].toInt() > 0 && size[1].toInt() > 0)
             window->resize(size[0].toInt(), size[1].toInt());
