@@ -11,6 +11,7 @@ class Repository final : public QObject {
     Q_PROPERTY(QString directory READ directory NOTIFY updated)
     Q_PROPERTY(bool isGit READ isGit NOTIFY updated)
     Q_PROPERTY(QString branch READ branch NOTIFY updated)
+    Q_PROPERTY(quint64 commitRevision READ commitRevision NOTIFY updated)
     Q_PROPERTY(QStringList branches READ branches NOTIFY updated)
     Q_PROPERTY(QStringList files READ files NOTIFY updated)
     Q_PROPERTY(QVariantList changes READ changes NOTIFY updated)
@@ -26,6 +27,7 @@ public:
     QString directory() const;
     bool isGit() const;
     QString branch() const;
+    quint64 commitRevision() const;
     QStringList branches() const;
     QStringList files() const;
     QVariantList changes() const;
@@ -43,7 +45,8 @@ public:
 
     // Writes require an idle, loaded repository. Failures emit notice().
     Q_INVOKABLE void setStaged(const QString &path, bool staged);
-    Q_INVOKABLE void commit(const QString &message);
+    Q_INVOKABLE void commit(const QString &message, quint64 reviewedRevision);
+    void commit(const QString &message) { commit(message, commitRevision()); }
     Q_INVOKABLE void createWorktree(const QString &branch);
 
 signals:

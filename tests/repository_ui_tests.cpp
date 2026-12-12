@@ -262,6 +262,25 @@ private slots:
         QVERIFY(ui.type("commitMessage", "debounce search suggestions"));
         QTRY_VERIFY(ui.item("performGit")->isEnabled());
         QVERIFY(ui.capture("commit"));
+        const auto reviewed = repo->commitRevision();
+
+        // An unrelated refresh keeps the review valid. A command finishing
+        // after the same path was restaged must invalidate the open form.
+        repo->refresh();
+        QTRY_VERIFY(!repo->busy());
+        QVERIFY(ui.item("performGit")->isEnabled());
+        QVERIFY(save(project + '/' + path, "replacement\n"));
+        git(project, {"add", "--", path});
+        desk.command()->run("git status --short");
+        QTRY_VERIFY(!desk.command()->busy() && !repo->busy());
+        QTRY_VERIFY(!ui.item("performGit")->isEnabled());
+        QCOMPARE(ui.item("commitMessage")->property("text").toString(), "debounce search suggestions");
+        QSignalSpy refused(repo, &Repository::notice);
+        repo->commit("stale confirmation", reviewed);
+        QVERIFY(!repo->writing());
+        QCOMPARE(refused.size(), 1);
+        QVERIFY(save(project + '/' + path, edited));
+        git(project, {"add", "--", path});
         QTest::keyClick(ui.view, Qt::Key_Escape);
         QTRY_VERIFY(!ui.item("commitMessage"));
         QCOMPARE(git(project, {"rev-parse", "HEAD"}).trimmed(), head);

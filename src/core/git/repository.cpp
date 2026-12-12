@@ -51,7 +51,10 @@ struct Repository::State {
         const auto result = future.result();
         if (source == generation && !canceled->load()) {
             if (current.action == Action::Scan) {
-                view = result.snapshot;
+                const auto &next = result.snapshot;
+                if (view.root != next.root || view.target != next.target || view.index != next.index)
+                    ++commitRevision;
+                view = next;
                 error = result.error;
                 emit owner.updated();
             } else if (current.action == Action::Inspect) {
@@ -97,7 +100,7 @@ struct Repository::State {
     QFutureWatcher<Result> future;
     Git::Stop canceled;
     Request current{Action::Scan};
-    quint64 generation = 0, source = 0;
+    quint64 generation = 0, source = 0, commitRevision = 0;
     bool active = false, scanPending = false, inspectPending = false;
 };
 
@@ -106,6 +109,7 @@ Repository::~Repository() = default;
 QString Repository::directory() const { return state->directory; }
 bool Repository::isGit() const { return !state->view.root.isEmpty(); }
 QString Repository::branch() const { return state->view.branch; }
+quint64 Repository::commitRevision() const { return state->commitRevision; }
 QStringList Repository::branches() const { return state->view.branches; }
 QStringList Repository::files() const { return state->view.files; }
 QVariantList Repository::changes() const { return state->view.changes; }
@@ -121,6 +125,7 @@ void Repository::open(const QString &directory) {
         return;
     }
     ++state->generation;
+    ++state->commitRevision;
     state->cancelRead();
     state->directory = directory;
     state->error.clear();
@@ -156,7 +161,11 @@ void Repository::setStaged(const QString &path, bool staged) {
     state->write(staged ? Action::Stage : Action::Unstage, path);
 }
 
-void Repository::commit(const QString &message) {
+void Repository::commit(const QString &message, quint64 reviewedRevision) {
+    if (reviewedRevision != commitRevision()) {
+        emit notice(tr("暂存内容或提交目标已更改。请关闭窗口并重新确认。"));
+        return;
+    }
     state->write(Action::Commit, message);
 }
 

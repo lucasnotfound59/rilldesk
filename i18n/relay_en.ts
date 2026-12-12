@@ -556,6 +556,10 @@ To work with a local agent, add a project and check your configuration in Settin
         <translation>Working…</translation>
     </message>
     <message>
+        <source>暂存内容或提交目标已更改。请关闭窗口并重新确认。</source>
+        <translation>Staged changes or the commit target changed. Close this dialog and review again.</translation>
+    </message>
+    <message>
         <source>关闭</source>
         <translation>Close</translation>
     </message>
@@ -941,6 +945,10 @@ To work with a local agent, add a project and check your configuration in Settin
     <message>
         <source>当前目录不是 Git 工作树。</source>
         <translation>This directory is not a Git worktree.</translation>
+    </message>
+    <message>
+        <source>暂存内容或提交目标已更改。请关闭窗口并重新确认。</source>
+        <translation>Staged changes or the commit target changed. Close this dialog and review again.</translation>
     </message>
 </context>
 <context>

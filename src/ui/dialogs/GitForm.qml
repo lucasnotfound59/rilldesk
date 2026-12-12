@@ -11,6 +11,9 @@ ColumnLayout {
     function focusInitial() { input.forceActiveFocus() }
     readonly property var repo: dialog.shell.repo
     readonly property bool commit: dialog.page === "commit"
+    property var reviewedRevision
+    Component.onCompleted: reviewedRevision = repo.commitRevision
+    readonly property bool stale: commit && reviewedRevision !== repo.commitRevision
     readonly property var staged: repo.changes.filter(f => f.staged)
     readonly property bool existing: repo.branches.includes(input.text.trim())
     property bool submitted: false
@@ -20,7 +23,7 @@ ColumnLayout {
             return
         submitted = true
         if (commit)
-            repo.commit(input.text)
+            repo.commit(input.text, reviewedRevision)
         else
             repo.createWorktree(input.text.trim())
     }
@@ -102,9 +105,10 @@ ColumnLayout {
         }
     }
     LabelText {
-        visible: form.submitted || !!form.repo.error
+        visible: form.submitted || form.stale || !!form.repo.error
         Layout.fillWidth: true
-        text: form.submitted ? qsTr("正在处理，请稍候…") : form.repo.error
+        text: form.submitted ? qsTr("正在处理，请稍候…")
+            : form.stale ? qsTr("暂存内容或提交目标已更改。请关闭窗口并重新确认。") : form.repo.error
         color: form.submitted ? T.muted : T.red
         wrapMode: Text.Wrap
         maximumLineCount: 4
@@ -121,7 +125,8 @@ ColumnLayout {
             variant: "primary"
             implicitHeight: 34
             text: form.commit ? qsTr("签名并提交") : form.existing ? qsTr("检出到工作树") : qsTr("创建分支和工作树")
-            enabled: !form.repo.busy && !!input.text.trim() && (form.commit ? !!form.staged.length : form.repo.branch !== input.text.trim())
+            enabled: !form.repo.busy && !form.stale && !!input.text.trim()
+                     && (form.commit ? !!form.staged.length : form.repo.branch !== input.text.trim())
             onClicked: form.apply()
         }
     }
