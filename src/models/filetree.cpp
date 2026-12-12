@@ -1,4 +1,6 @@
 #include "filetree.h"
+#include "rendering/diff/review.h"
+#include <QSet>
 
 #include <QDir>
 #include <QStringTokenizer>
@@ -100,19 +102,29 @@ bool byName(const Node &left, const Node &right) {
 
 QList<Node> tree(const QStringList &files, const QVariantList &changes, bool changesOnly) {
     QHash<QString, Change> leaves;
-    leaves.reserve(changes.size() + (changesOnly ? 0 : files.size()));
-    if (!changesOnly) {
-        for (const auto &file : files)
-            leaves.insert(QDir::fromNativeSeparators(file), Change{});
-    }
+    // Git status and the file scan have separate limits. Reserve room for
+    // changed files first, even when they lie outside the scan's first page.
+    leaves.reserve(std::min(Review::maxFiles, changes.size() + (changesOnly ? 0 : files.size())));
+    QSet<QString> deleted;
     for (const auto &value : changes) {
         const auto change = value.toMap();
         const auto path = QDir::fromNativeSeparators(change.value("path").toString());
         const auto summary = Change::from(change);
-        if (!changesOnly && summary.status == "D")
+        if (!changesOnly && summary.status == "D") {
+            deleted.insert(path);
             leaves.remove(path);
-        else
+        } else if (leaves.size() < Review::maxFiles || leaves.contains(path)) {
             leaves.insert(path, summary);
+        }
+    }
+    if (!changesOnly) {
+        for (const auto &file : files) {
+            if (leaves.size() >= Review::maxFiles)
+                break;
+            const auto path = QDir::fromNativeSeparators(file);
+            if (!deleted.contains(path) && !leaves.contains(path))
+                leaves.insert(path, Change{});
+        }
     }
 
     // Parents precede children in the arena. No recursion is needed for

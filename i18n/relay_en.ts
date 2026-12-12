@@ -871,8 +871,8 @@ To work with a local agent, add a project and check your configuration in Settin
         <translation>More than %1 files changed. Open a smaller project.</translation>
     </message>
     <message>
-        <source>项目过大，仅显示前 %1 个文件。</source>
-        <translation>This project is large. Only the first %1 files are shown.</translation>
+        <source>文件列表最多显示 %1 个文件，优先保留变更文件。</source>
+        <translation>The file list shows up to %1 files, giving priority to changed files.</translation>
     </message>
     <message>
         <source>无法预览此路径或提交。</source>

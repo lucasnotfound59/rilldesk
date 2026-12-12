@@ -7,7 +7,7 @@
 
 namespace Git {
 using Review::previewBytes;
-constexpr int maxFiles = 30000;
+using Review::maxFiles;
 
 QVariantMap Snapshot::change(const QString &path) const {
     for (const auto &entry : changes) {
@@ -202,7 +202,7 @@ void Project::scan(Snapshot &view) {
         throw Failure{QCoreApplication::translate("Repository", "未找到 Git，请检查 PATH。")};
     }
     if (view.files.size() >= maxFiles)
-        throw Failure{QCoreApplication::translate("Repository", "项目过大，仅显示前 %1 个文件。").arg(maxFiles)};
+        throw Failure{QCoreApplication::translate("Repository", "文件列表最多显示 %1 个文件，优先保留变更文件。").arg(maxFiles)};
 }
 
 } // namespace Git

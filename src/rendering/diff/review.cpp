@@ -195,7 +195,7 @@ QVariantList Review::files(const QString &diff) {
 
 Review::Patch::Patch(const QString &diff) : text(diff) {
     parse(diff, false, [&](const File &file, qsizetype start, qsizetype length) {
-        if (summary.size() >= 30000) {
+        if (summary.size() >= maxFiles) {
             capped = true;
             return;
         }

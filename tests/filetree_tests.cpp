@@ -184,6 +184,15 @@ private slots:
         QCOMPARE(tree.rowCount(), 30101);
         tree.collapseAll();
         QCOMPARE(tree.rowCount(), 1);
+
+        // A modified file can be outside the bounded ls-files result.
+        const QVariantList changes{QVariantMap{{"path", "src/project33/outside.cpp"}, {"status", "M"}}};
+        tree.load(paths, changes, false);
+        tree.expandAll();
+        QCOMPARE(tree.rowCount(), 30101);
+        tree.setFilter("outside.cpp");
+        QCOMPARE(names(tree), QStringList({"src", "project33", "outside.cpp"}));
+        QCOMPARE(field(tree, 2, "status").toString(), "M");
     }
 };
 
