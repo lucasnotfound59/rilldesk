@@ -7,9 +7,12 @@
 #include <QStyleHints>
 #include <QIcon>
 #include "workbench.h"
+#include "language.h"
+#include "filetree.h"
 
 inline void setupUi() {
     QQuickStyle::setStyle("Basic");
+    qmlRegisterType<FileTree>("Relay", 1, 0, "FileTree");
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
     for (const auto font : {"Inter-Regular", "Inter-SemiBold", "JetBrainsMono-Regular",
                             "NotoSansSC-Regular", "NotoSansSC-SemiBold", "lucide"}) {
@@ -25,7 +28,10 @@ inline void setupUi() {
     QGuiApplication::setWindowIcon(QIcon(":/assets/relay.svg"));
 }
 
-inline void loadUi(QQmlApplicationEngine &engine, Workbench &desk) {
-    engine.setInitialProperties({{"desk", QVariant::fromValue(&desk)}});
+inline void loadUi(QQmlApplicationEngine &engine, Workbench &desk, Language &language) {
+    QObject::connect(&language, &Language::changed, &engine, &QQmlEngine::retranslate);
+    QObject::connect(&language, &Language::changed, &desk, &Workbench::retranslate);
+    engine.setInitialProperties({{"desk", QVariant::fromValue(&desk)},
+                                 {"language", QVariant::fromValue(&language)}});
     engine.load(QUrl("qrc:/qml/Main.qml"));
 }

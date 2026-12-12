@@ -1,73 +1,89 @@
 #pragma once
-#include "agent.h"
-#include "messages.h"
-#include <QSettings>
-#include <QTimer>
+#include "command.h"
+#include "conversations.h"
+#include "profiles.h"
+#include "repository.h"
 #include <QUrl>
 
-class Workbench : public QObject {
+class Workbench final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QVariantList projects READ projects NOTIFY projectsChanged)
+    Q_PROPERTY(QVariantList projects READ projects NOTIFY navigationChanged)
+    Q_PROPERTY(QVariantList workspaces READ workspaces NOTIFY navigationChanged)
+    Q_PROPERTY(QVariantList tabs READ tabs NOTIFY navigationChanged)
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(QVariantList changes READ changes NOTIFY changesChanged)
+    Q_PROPERTY(bool anyRunning READ anyRunning NOTIFY navigationChanged)
     Q_PROPERTY(Messages *messages READ messages CONSTANT)
-    Q_PROPERTY(QString executable READ executable WRITE setExecutable NOTIFY executableChanged)
+    Q_PROPERTY(Profiles *profiles READ profiles CONSTANT)
+    Q_PROPERTY(Repository *repository READ repository CONSTANT)
+    Q_PROPERTY(Command *command READ command NOTIFY currentChanged)
+
 public:
     explicit Workbench(const QString &database, QObject *parent = nullptr);
     ~Workbench() override;
-    QVariantList projects() const;
+    QVariantList projects() const { return projectList; }
+    QVariantList workspaces() const { return workspaceList; }
+    QVariantList tabs() const { return tabList; }
     QVariantMap current() const;
     QVariantList changes() const { return files; }
-    Messages *messages() { return &timeline; }
-    QString executable() const;
-    void setExecutable(const QString &program);
+    bool anyRunning() const;
+    Messages *messages() { return conversations.messages(); }
+    Profiles *profiles() { return &agents; }
+    Repository *repository() { return &repo; }
+    Command *command() { return commands.value(workspace); }
 
+    Q_INVOKABLE QVariantList history(const QString &term) const;
     Q_INVOKABLE void select(qint64 session);
-    Q_INVOKABLE void newSession(qint64 project, const QString &agent);
+    Q_INVOKABLE void newWorkspace(qint64 project, const QString &agent = "Codex",
+                                  const QString &title = {}, bool reuseDirectory = false);
+    Q_INVOKABLE void addTab(const QString &agent);
+    Q_INVOKABLE void closeTab(qint64 session);
     Q_INVOKABLE void openProject(const QUrl &folder);
+    Q_INVOKABLE void showFolder();
+    Q_INVOKABLE QString localPath(const QUrl &file) const { return file.toLocalFile(); }
     Q_INVOKABLE void rename(const QString &title);
+    Q_INVOKABLE void pin(bool pinned);
+    Q_INVOKABLE void markDone(bool done);
+    Q_INVOKABLE void archive();
     Q_INVOKABLE void saveDraft(const QString &text);
-    Q_INVOKABLE void configure(const QString &model, bool writable);
+    Q_INVOKABLE void configure(const QString &model, bool writable, const QString &effort = {});
     Q_INVOKABLE bool send(const QString &text);
-    Q_INVOKABLE void stop();
-    Q_INVOKABLE void decide(bool accepted);
+    Q_INVOKABLE void stop() { conversations.stop(); }
+    Q_INVOKABLE void stopAll();
+    Q_INVOKABLE void decide(bool accepted) { conversations.decide(accepted); }
     Q_INVOKABLE void copy(const QString &text);
-    Q_INVOKABLE QString highlight(const QString &line) const;
+    Q_INVOKABLE QString highlight(const QString &line, const QString &path = {}) const;
     Q_INVOKABLE QString markdown(const QString &text) const;
+    void retranslate();
 
 signals:
     void currentChanged();
-    void projectsChanged();
+    void navigationChanged();
     void changesChanged();
     void selected();
-    void executableChanged();
     void notice(const QString &text);
 
 private:
-    struct Run {
-        Agent *adapter = nullptr;
-        QVariantMap approval;
-        QHash<QString, Message> items;
-        QSet<QString> dirty;
-        bool stopping = false;
-    };
-    Agent *begin(qint64 session, bool demo, const QString &agent);
-    Message append(qint64 session, const QString &kind, const QString &body,
-                   const QString &detail = {}, const QString &state = {});
-    void flush();
-    void complete(qint64 session, const QString &error, bool stopped);
     void refresh(qint64 session);
-    QSettings settings;
-    Store store;
-    Messages timeline;
-    QHash<qint64, Run> runs;
+    void refreshNavigation();
     void persistDraft();
-    QString draft;
+    void worktreeCreated(const QString &directory, const QString &source);
+    QString relativeTime(qint64 stamp) const;
+    QVariantMap describe(QVariantMap row) const;
+    QString directory() const;
+    Store store;
+    Conversations conversations;
+    Profiles agents;
+    Repository repo;
+    QHash<qint64, Command *> commands;
     QTimer draftTimer;
-    QTimer updateTimer;
     QTimer dateTimer;
     qint64 active = 0;
+    qint64 workspace = 0;
+    QString draft;
+    QVariantMap record;
+    QVariantList projectList;
+    QVariantList workspaceList;
+    QVariantList tabList;
     QVariantList files;
-    QString demoExecutable;
-    const bool ephemeral;
 };

@@ -2,213 +2,352 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Relay 1.0
 
 Rectangle {
     id: pane
-    required property var window
-    readonly property var desk: window.desk
-    property int fileIndex: 0
-    readonly property var files: pane.desk.changes
-    readonly property var file: files[fileIndex]
-    readonly property int additions: files.reduce((n, f) => n + f.added, 0)
-    readonly property int removals: files.reduce((n, f) => n + f.removed, 0)
-    color: "white"
-    objectName: "reviewPane"
+    required property var shell
+    readonly property var desk: shell.desk
+    readonly property var repo: shell.repo
+    readonly property bool gitChanges: shell.hasGit && mode !== "agent"
+    property string view: "changes"
+    property string mode: "diff"
+    property bool filtering: false
+    property bool showHistory: false
+    property string location: ""
+    readonly property var diffs: mode === "agent" ? desk.changes : shell.changes
+    readonly property var filtered: mode === "staged" ? diffs.filter(f => f.staged)
+        : mode === "unstaged" ? diffs.filter(f => f.unstaged) : diffs
+    readonly property bool hasCounts: view === "changes" && !["staged", "unstaged"].includes(mode)
+    readonly property int added: hasCounts ? filtered.reduce((n, f) => n + f.added, 0) : 0
+    readonly property int removed: hasCounts ? filtered.reduce((n, f) => n + f.removed, 0) : 0
+    color: T.surface
+
+    function rebuild() {
+        if (location !== shell.current.path) {
+            tree.load([], [], false)
+            location = shell.current.path
+            mode = "diff"
+            showHistory = false
+            hideFilter()
+            view = shell.demo || shell.hasGit || shell.changes.length ? "changes" : "files"
+        }
+        if (mode !== "diff" && (!shell.hasGit || mode === "agent" && desk.changes.length === 0))
+            mode = "diff"
+        const files = shell.demo ? shell.changes.map(f => f.path) : repo.files
+        tree.load(files, view === "files" ? shell.changes : filtered, view === "changes")
+    }
+    function open(row, path, folder) {
+        if (folder)
+            tree.toggle(row)
+        else
+            shell.inspector(path, view === "files" ? "file" : mode)
+    }
+    function hideFilter() {
+        filtering = false
+        filterInput.clear()
+    }
+    function filterFiles() {
+        filtering = true
+        filterInput.forceActiveFocus()
+    }
+    function modeLabel(key) {
+        return ({diff: shell.demo || !shell.hasGit ? qsTr("会话变更") : qsTr("未提交"),
+                 agent: qsTr("会话变更"), staged: qsTr("已暂存"), unstaged: qsTr("未暂存")})[key]
+    }
+    function changeFilter(anchor) {
+        const modes = ["diff", "staged", "unstaged"]
+        if (desk.changes.length)
+            modes.push("agent")
+        shell.choices(anchor, modes.map(item => ({key: item, label: modeLabel(item), checked: mode === item})),
+                      item => mode = item, 185)
+    }
+    function more(anchor) {
+        let items = [
+            {key: "filter", label: qsTr("筛选文件"), icon: "search"},
+            {key: "collapse", label: qsTr("全部折叠"), icon: "list-collapse"},
+            {key: "expand", label: qsTr("全部展开"), icon: "list-tree"}
+        ]
+        if (shell.hasGit)
+            items.push({divider: true}, {key: "worktree", label: qsTr("新建 Git 工作树"), icon: "git-branch-plus"})
+        shell.choices(anchor, items, key => {
+            if (key === "filter")
+                filterFiles()
+            else if (key === "worktree")
+                shell.dialog("worktree")
+            else if (key === "collapse")
+                tree.collapseAll()
+            else
+                tree.expandAll()
+        })
+    }
+    Component.onCompleted: rebuild()
+    onViewChanged: Qt.callLater(rebuild)
+    onModeChanged: Qt.callLater(rebuild)
+    Connections {
+        target: pane.repo
+        function onUpdated() { Qt.callLater(pane.rebuild) }
+    }
     Connections {
         target: pane.desk
-        function onSelected() { pane.fileIndex = 0; fileList.positionViewAtBeginning() }
-        function onChangesChanged() { if (pane.fileIndex >= pane.desk.changes.length) pane.fileIndex = 0 }
+        function onChangesChanged() { Qt.callLater(pane.rebuild) }
+        function onSelected() { Qt.callLater(pane.rebuild) }
     }
-    onFileChanged: { if (lines) { lines.contentX = 0; lines.positionViewAtBeginning() } }
-    Rectangle { width: 1; color: T.line; height: parent.height }
+    FileTree { id: tree; filter: filterInput.text }
+    component PanelTab: ActionButton {
+        size: 13
+        iconSize: 14
+        tone: selected || hovered ? T.ink : T.muted
+        fill: "transparent"
+    }
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 1
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 57
-            Layout.leftMargin: 19
-            Layout.rightMargin: 13
-            spacing: 9
-            Glyph { name: "files"; size: 17; color: T.body }
-            LabelText { text: "文件变更"; size: 15; strong: true }
-            Rectangle {
-                implicitWidth: Math.max(22, count.implicitWidth + 12)
-                implicitHeight: 21
-                radius: 6
-                color: "#f0f1f6"
-                LabelText { id: count; text: pane.files.length; size: 12; strong: true; color: T.muted; anchors.centerIn: parent }
-            }
-            Item { Layout.fillWidth: true }
-            LabelText { text: "+" + pane.additions; visible: !!pane.file; size: 13; strong: true; color: T.green }
-            LabelText { text: "−" + pane.removals; visible: !!pane.file; size: 13; strong: true; color: T.red }
-            ActionButton {
-                glyph: "x"; iconSize: 16; tip: "关闭审查面板"
-                onClicked: pane.window.hideReview()
-            }
-        }
-        Item {
-            visible: pane.files.length === 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Column {
-                anchors.centerIn: parent
-                spacing: 10
-                Glyph { anchors.horizontalCenter: parent.horizontalCenter; name: "file-diff"; color: T.soft; size: 30 }
-                LabelText { anchors.horizontalCenter: parent.horizontalCenter; text: "还没有文件变更"; color: T.muted }
-            }
-        }
-        ListView {
-            id: fileList
-            visible: !!pane.file
-            Layout.fillWidth: true
-            Layout.leftMargin: 11
-            Layout.rightMargin: 11
-            Layout.preferredHeight: Math.min(contentHeight, pane.height * 0.28)
-            Layout.bottomMargin: 16
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            spacing: 3
-            ScrollBar.vertical: ScrollBar { width: 5 }
-            model: pane.files
-            delegate: ActionButton {
-                id: item
-                required property int index
-                required property var modelData
-                property bool selected: pane.fileIndex === index
-                objectName: "changedFile" + index
-                width: fileList.width
-                height: 40
-                text: modelData.name
-                tip: modelData.path
-                fill: selected ? T.light : "transparent"
-                onClicked: pane.fileIndex = index
-                contentItem: RowLayout {
-                    spacing: 9
-                    FileBadge { Layout.leftMargin: 10; filename: item.text }
-                    LabelText {
-                        Layout.fillWidth: true
-                        text: item.text
-                        elide: Text.ElideMiddle
-                        size: 13
-                        strong: item.selected
-                        color: item.selected ? T.active : T.body
-                    }
-                    LabelText { text: "+" + item.modelData.added; color: T.green; size: 12; strong: true }
-                    LabelText { text: "−" + item.modelData.removed; color: T.red; size: 12; strong: true; Layout.rightMargin: 12 }
-                }
-            }
-        }
-        Rectangle { color: T.line; Layout.fillWidth: true; implicitHeight: 1; visible: !!pane.file }
-        RowLayout {
-            visible: !!pane.file
-            Layout.fillWidth: true
-            Layout.preferredHeight: 49
-            Layout.leftMargin: 18
-            Layout.rightMargin: 11
+            Layout.leftMargin: 9
+            Layout.rightMargin: 8
+            Layout.preferredHeight: T.header
             spacing: 2
-            LabelText {
-                Layout.fillWidth: true
-                text: pane.file?.path || ""
-                color: T.muted
-                font.family: T.mono
-                size: 12
-                elide: Text.ElideMiddle
+            PanelTab {
+                objectName: "filesTab"
+                glyph: "files"
+                text: qsTr("文件")
+                selected: pane.view === "files"
+                onClicked: pane.view = "files"
             }
-            ActionButton {
-                glyph: "copy"; iconSize: 15; tip: "复制此文件的 Diff"
-                onClicked: pane.desk.copy(pane.file.patch)
+            PanelTab {
+                objectName: "changesTab"
+                glyph: "file-diff"
+                text: qsTr("变更")
+                selected: pane.view === "changes"
+                onClicked: pane.view = "changes"
             }
-            ActionButton {
-                objectName: "expandReview"
-                glyph: pane.window.expanded ? "minimize-2" : "maximize-2"
-                iconSize: 15; tip: pane.window.expanded ? "还原" : "展开审查"
-                onClicked: pane.window.expanded = !pane.window.expanded
-            }
-        }
-        ListView {
-            id: lines
-            visible: !!pane.file
-            Layout.fillHeight: true
-            Layout.fillWidth: true
-            clip: true
-            model: pane.file?.lines || []
-            reuseItems: true
-            boundsBehavior: Flickable.StopAtBounds
-            contentWidth: Math.max(width, Math.ceil((pane.file?.lines || []).reduce((longest, l) => Math.max(longest, l.text.length), 0) * 7.8) + 94)
-            flickableDirection: Flickable.AutoFlickIfNeeded
-            ScrollBar.vertical: ScrollBar { width: 7 }
-            ScrollBar.horizontal: ScrollBar { height: 8 }
-            LabelText { visible: !lines.count; text: "没有文本差异"; anchors.centerIn: parent; color: T.muted; size: 13 }
-            delegate: Rectangle {
-                id: line
-                required property var modelData
-                readonly property string sign: modelData.sign
-                readonly property bool hunk: sign === "@"
-                readonly property bool minus: sign === "-"
-                readonly property bool plus: sign === "+"
-                width: lines.contentWidth
-                height: hunk ? 30 : 24
-                color: hunk ? "#f1f3f9" : plus ? "#e2f7ea" : minus ? "#ffeaeb" : "white"
-                LabelText {
-                    visible: line.hunk
-                    x: 17; height: parent.height
-                    text: line.hunk ? line.modelData.text : ""
-                    font.family: T.mono; size: 12; color: "#677493"
-                }
-                Row {
-                    visible: !line.hunk
-                    height: parent.height
-                    LabelText {
-                        visible: pane.window.expanded
-                        width: 43; height: parent.height
-                        font.family: T.mono; size: 11
-                        color: T.soft
-                        text: line.modelData.old || ""
-                        horizontalAlignment: Text.AlignRight
-                    }
-                    LabelText {
-                        width: 34; height: parent.height
-                        font.family: T.mono; size: 11
-                        color: line.plus ? T.green : line.minus ? T.red : T.soft
-                        text: line.modelData.number || (pane.window.expanded ? "" : line.modelData.old || "")
-                        horizontalAlignment: Text.AlignRight
-                    }
-                    LabelText {
-                        width: 27; height: parent.height
-                        font.family: T.mono; size: 13; color: line.plus ? T.green : T.red
-                        text: line.sign
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                    LabelText {
-                        height: parent.height
-                        font.family: T.mono; size: 12; color: "#364159"
-                        text: pane.desk.highlight(line.modelData.text)
-                        textFormat: Text.RichText
-                    }
-                }
-            }
-        }
-        Rectangle { visible: !!pane.file; color: T.line; Layout.fillWidth: true; implicitHeight: 1 }
-        RowLayout {
-            visible: !!pane.file
-            Layout.preferredHeight: 46
-            Layout.leftMargin: 18
-            Layout.rightMargin: 12
-            spacing: 4
-            LabelText { text: "文件 " + (pane.fileIndex + 1) + " / " + pane.files.length; color: T.muted; size: 12 }
             Item { Layout.fillWidth: true }
             ActionButton {
-                tip: "上一个文件"; glyph: "chevron-up"; iconSize: 16
-                enabled: pane.fileIndex > 0
-                onClicked: --pane.fileIndex
+                glyph: "search"
+                iconSize: 14
+                tip: qsTr("筛选文件")
+                onClicked: pane.filtering ? pane.hideFilter() : pane.filterFiles()
             }
             ActionButton {
-                tip: "下一个文件"; glyph: "chevron-down"; iconSize: 16
-                enabled: pane.fileIndex < pane.files.length - 1
-                onClicked: ++pane.fileIndex
+                glyph: "panel-right"
+                tip: qsTr("收起文件面板")
+                onClicked: pane.shell.toggleReview()
+            }
+        }
+        Rectangle { color: T.line; Layout.fillWidth: true; implicitHeight: 1 }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 15
+            Layout.rightMargin: 10
+            Layout.preferredHeight: T.tabs - 1
+            spacing: 6
+            Glyph { name: pane.shell.hasGit || pane.shell.demo ? "git-branch" : "folder"; size: 13 }
+            LabelText {
+                id: branch
+                size: 13
+                text: pane.shell.demo ? "main" : pane.repo.branch || pane.shell.current.name
+                color: T.muted
+                elide: Text.ElideMiddle
+                Layout.maximumWidth: pane.width - 88
+                TapHandler { enabled: pane.shell.hasGit; onTapped: pane.shell.dialog("worktree") }
+            }
+            ActionButton {
+                visible: pane.shell.hasGit
+                glyph: "chevron-down"
+                iconSize: 12
+                implicitHeight: 22
+                tip: qsTr("从分支新建工作树")
+                onClicked: pane.shell.dialog("worktree")
+            }
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                visible: pane.shell.hasGit
+                objectName: "worktree"
+                glyph: "git-branch-plus"
+                tip: qsTr("新建 Git 工作树")
+                iconSize: 14
+                implicitHeight: 26
+                onClicked: pane.shell.dialog("worktree")
+            }
+            LabelText {
+                visible: pane.shell.demo
+                text: qsTr("示例")
+                color: T.muted
+                size: 11
+                Layout.rightMargin: 7
+            }
+        }
+        Rectangle { color: T.line; Layout.fillWidth: true; implicitHeight: 1 }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 39
+            Layout.leftMargin: 15
+            Layout.rightMargin: 7
+            spacing: 5
+            LabelText {
+                size: 13
+                color: T.muted
+                text: pane.view === "files" ? pane.shell.current.name : pane.modeLabel(pane.mode)
+                elide: Text.ElideRight
+                Layout.maximumWidth: Math.max(55, pane.width - stats.width - 111)
+                TapHandler { enabled: pane.shell.hasGit && pane.view === "changes"; onTapped: pane.changeFilter(parent) }
+            }
+            ActionButton {
+                visible: pane.shell.hasGit && pane.view === "changes"
+                objectName: "changeFilter"
+                implicitHeight: 19
+                glyph: "chevron-down"
+                iconSize: 12
+                tip: qsTr("筛选变更")
+                onClicked: pane.changeFilter(this)
+            }
+            Row {
+                id: stats
+                visible: pane.hasCounts && !!pane.filtered.length
+                spacing: 5
+                Layout.leftMargin: 4
+                LabelText { text: "+" + T.compactNumber(pane.added); size: 12; color: T.green }
+                LabelText { text: "−" + T.compactNumber(pane.removed); size: 12; color: T.red }
+            }
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                objectName: "refreshRepo"
+                visible: !pane.shell.demo
+                enabled: !pane.repo.busy
+                tip: qsTr("刷新工作区")
+                implicitHeight: 24
+                glyph: pane.repo.busy ? "loader-circle" : "refresh-cw"
+                iconSize: 14
+                onClicked: pane.repo.refresh()
+            }
+            ActionButton {
+                glyph: "ellipsis"
+                tip: qsTr("文件选项")
+                implicitHeight: 24
+                onClicked: pane.more(this)
+            }
+        }
+        Field {
+            id: filterInput
+            visible: pane.filtering
+            objectName: "fileFilter"
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            Layout.bottomMargin: 8
+            implicitHeight: 31
+            rightPadding: 33
+            placeholderText: qsTr("筛选路径")
+            Keys.onEscapePressed: pane.hideFilter()
+            ActionButton {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                tip: qsTr("清除筛选")
+                implicitHeight: 26
+                glyph: "x"
+                onClicked: pane.hideFilter()
+            }
+        }
+        LabelText {
+            Layout.fillWidth: true
+            Layout.leftMargin: 15
+            Layout.rightMargin: 12
+            Layout.bottomMargin: 7
+            text: pane.repo.error
+            visible: !!text
+            color: T.red
+            size: 12
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            ToolTip.text: text
+            ToolTip.visible: errorHover.hovered
+            HoverHandler { id: errorHover }
+        }
+        ListView {
+            id: list
+            objectName: "tree"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.leftMargin: 7
+            Layout.rightMargin: 5
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: tree
+            ScrollBar.vertical: ScrollBar { width: 6 }
+            delegate: TreeRow { panel: pane; width: list.width - 2 }
+            LabelText {
+                y: 30
+                width: parent.width - 24
+                anchors.horizontalCenter: parent.horizontalCenter
+                horizontalAlignment: Text.AlignHCenter
+                visible: list.count === 0 && !pane.repo.error
+                wrapMode: Text.Wrap
+                text: pane.repo.busy ? qsTr("正在读取项目…") : filterInput.text ? qsTr("没有匹配的文件")
+                    : pane.view === "changes" ? qsTr("暂无变更") : qsTr("文件夹为空")
+                color: T.muted
+                size: 13
+            }
+        }
+        Rectangle { color: T.line; Layout.fillWidth: true; implicitHeight: 1 }
+        ActionButton {
+            objectName: "commits"
+            Layout.fillWidth: true
+            implicitHeight: 39
+            radius: 0
+            glyph: pane.showHistory ? "chevron-down" : "chevron-right"
+            iconColor: T.muted
+            text: qsTr("提交历史")
+            alignLeft: true
+            onClicked: pane.showHistory = !pane.showHistory
+        }
+        ListView {
+            id: log
+            Layout.fillWidth: true
+            Layout.preferredHeight: count ? Math.min(232, pane.height * 0.34) : 52
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            clip: true
+            visible: pane.showHistory
+            model: pane.repo.commits
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { width: 6 }
+            LabelText {
+                visible: !log.count
+                x: 13
+                text: pane.shell.demo ? qsTr("添加本地 Git 项目后可查看提交。") : qsTr("暂无提交")
+                color: T.muted
+                size: 12
+            }
+            delegate: AbstractButton {
+                id: commit
+                required property var modelData
+                required property int index
+                objectName: "commit_" + index
+                width: log.width
+                height: 49
+                hoverEnabled: true
+                Accessible.name: modelData.subject
+                background: Rectangle { radius: 6; color: commit.hovered || commit.visualFocus ? T.hover : "transparent" }
+                contentItem: Column {
+                    spacing: 2
+                    leftPadding: 9
+                    topPadding: 5
+                    LabelText { text: commit.modelData.subject; elide: Text.ElideRight; width: parent.width - 16; size: 13 }
+                    LabelText {
+                        width: parent.width - 16
+                        text: commit.modelData.shortId + " · " + commit.modelData.author + " · " + commit.modelData.date.slice(0, 10)
+                        size: 11
+                        color: T.muted
+                        elide: Text.ElideRight
+                    }
+                }
+                onClicked: pane.shell.inspector(modelData.id, "commit")
             }
         }
     }
+    Rectangle { height: parent.height; width: 1; color: T.line }
 }

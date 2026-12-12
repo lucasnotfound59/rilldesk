@@ -1,70 +1,73 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 Rectangle {
     id: approval
     required property var desk
-    required property bool condensed
-    readonly property int inset: condensed ? 12 : 16
-    readonly property var request: approval.desk.current.approval
-    color: "#fffdfa"
-    border.color: "#ebd9bb"
-    radius: 13
-    implicitHeight: content.implicitHeight + 2 * inset
+    property int maximum: 230
+    readonly property var request: desk.current.approval
+    readonly property bool allowed: request.canAccept !== false && !desk.current.stopping
+    implicitHeight: Math.min(maximum, 87 + output.contentHeightHint)
+    radius: 12
+    color: "#fffdf8"
+    border.color: "#ebdabc"
     ColumnLayout {
-        id: content
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: approval.inset
-        spacing: approval.condensed ? 8 : 12
+        anchors.fill: parent
+        anchors.margins: 11
+        spacing: 6
         RowLayout {
-            spacing: 8
-            Glyph { name: "shield-alert"; size: 19; color: T.amber }
-            LabelText { text: approval.request.title || ""; strong: true; size: 14 }
-            Item { Layout.fillWidth: true }
-            LabelText { text: "等待审批"; color: T.amber; size: 12 }
-        }
-        Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: command.implicitHeight + 19
-            radius: 7
-            color: "#f6f4f1"
+            Layout.leftMargin: 2
+            spacing: 8
+            Glyph { name: "shield-alert"; color: T.amber; size: 16 }
             LabelText {
-                id: command
-                x: 12
-                width: parent.width - 54
-                anchors.verticalCenter: parent.verticalCenter
-                text: approval.request.detail || ""
-                wrapMode: Text.Wrap
-                font.family: T.mono; size: 13; color: T.body
+                text: approval.request.title || qsTr("等待审批")
+                size: 14
+                strong: true
+                Layout.fillWidth: true
+                elide: Text.ElideRight
             }
             ActionButton {
-                glyph: "copy"; iconSize: 15; tip: "复制请求"
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.right: parent.right; anchors.rightMargin: 4
-                onClicked: approval.desk.copy(command.text)
+                glyph: "copy"
+                implicitHeight: 23
+                iconSize: 13
+                tip: qsTr("复制审批内容")
+                onClicked: approval.desk.copy(output.text)
             }
+        }
+        PlainOutput {
+            id: output
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            size: 12
+            insetTop: 3
+            insetBottom: 4
+            text: [approval.request.reason, approval.request.detail].filter(Boolean).join("\n\n")
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 9
+            spacing: 7
             LabelText {
-                text: approval.request.reason || ""
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                size: 12; color: T.muted
+                elide: Text.ElideRight
+                size: 12
+                color: T.muted
+                text: approval.desk.current.demo ? qsTr("演示不会执行真实命令") : approval.desk.current.agent
             }
             ActionButton {
                 objectName: "decline"
-                variant: "outline"; text: "拒绝"; implicitWidth: 66
+                text: qsTr("拒绝")
+                variant: "outline"
                 enabled: !approval.desk.current.stopping
                 onClicked: approval.desk.decide(false)
             }
             ActionButton {
                 objectName: "approve"
-                variant: "primary"; text: approval.request.scope || "允许一次"; glyph: "check"; iconSize: 15
-                enabled: !approval.desk.current.stopping && approval.request.canAccept !== false
+                text: approval.request.scope || qsTr("允许一次")
+                variant: "primary"
+                enabled: approval.allowed
                 onClicked: approval.desk.decide(true)
             }
         }

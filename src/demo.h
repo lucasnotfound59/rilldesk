@@ -3,6 +3,7 @@
 #include <QTimer>
 
 class Demo final : public Agent {
+    Q_OBJECT
 public:
     explicit Demo(QString agent, QObject *parent = nullptr);
     void start(const Turn &turn) override;

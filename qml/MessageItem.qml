@@ -1,4 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 Item {
@@ -8,131 +10,151 @@ Item {
     required property string details
     required property string statusText
     required property string stamp
-    required property bool heading
-    required property var window
-    readonly property var desk: window.desk
+    required property var shell
     required property int margin
     readonly property bool user: kind === "user"
     readonly property bool assistant: kind === "assistant"
     readonly property bool issue: kind === "error"
     readonly property bool prose: user || assistant || issue
-    readonly property bool headerVisible: heading && !user
+    readonly property bool failed: statusText === "failed" || statusText === "declined" || statusText === "interrupted"
+    readonly property bool running: statusText === "running" || statusText === "inProgress"
+    readonly property int pad: user || issue ? 13 : 0
     property bool unfolded: false
-    height: stack.implicitHeight + (window.shortHeight ? (user ? 16 : prose ? 9 : 0) : (user ? 26 : prose ? 16 : 3))
+    height: prose ? bubble.height + (user ? 25 : 26) : activity.height
 
-    ColumnLayout {
-        id: stack
+    HoverHandler { id: hovered }
+    Item {
+        id: content
         objectName: "messageContent"
         width: parent.width - 2 * card.margin
+        height: parent.height
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: card.window.shortHeight ? 8 : 13
-        RowLayout {
-            visible: card.headerVisible
-            Layout.fillWidth: true
-            spacing: 10
-            Rectangle {
-                implicitWidth: 31; implicitHeight: 31; radius: 9
-                color: "#25293c"
-                Glyph { anchors.centerIn: parent; name: "terminal"; color: "white"; size: 20 }
-            }
-            LabelText { text: card.desk.current.agent; strong: true; size: 16 }
-            LabelText { text: card.stamp; size: 12; color: T.soft }
-            Item { Layout.fillWidth: true }
-            ActionButton {
-                visible: card.assistant; tip: "复制回复"
-                glyph: "copy"; iconSize: 15; tone: T.soft
-                onClicked: card.desk.copy(card.body)
-            }
-        }
         Rectangle {
             id: bubble
             visible: card.prose
-            Layout.alignment: card.user ? Qt.AlignRight : Qt.AlignLeft
-            Layout.preferredWidth: card.user ? Math.min(stack.width * 0.94, measure.implicitWidth + 36) : stack.width
-            Layout.preferredHeight: message.contentHeight + (card.user || card.issue ? 26 : 0)
-            Layout.topMargin: !card.headerVisible && !card.user ? (card.window.shortHeight ? 6 : 11) : 0
-            color: card.user ? "#f0effe" : card.issue ? "#fff2f2" : "transparent"
-            radius: 14
+            y: card.user ? 3 : 14
+            x: card.user ? parent.width - width : 0
+            width: card.user ? Math.min(parent.width * 0.85, measure.implicitWidth + 2 * card.pad + 1) : parent.width
+            height: message.contentHeight + (card.pad ? 16 : 0)
+            color: card.user ? T.surface : card.issue ? "#fff3f1" : "transparent"
+            radius: 12
             LabelText { id: measure; visible: false; text: card.user ? card.body : ""; size: 15 }
             TextEdit {
                 id: message
+                objectName: card.user ? "userMessage" : "assistantMessage"
                 anchors.centerIn: parent
-                width: parent.width - (card.user || card.issue ? 34 : 0)
+                width: Math.max(1, parent.width - 2 * card.pad)
                 readOnly: true
                 selectByMouse: true
-                selectionColor: T.tint
-                selectedTextColor: T.active
+                selectionColor: T.selection
+                selectedTextColor: T.ink
                 wrapMode: TextEdit.Wrap
-                textFormat: card.assistant && card.statusText !== "running" ? TextEdit.RichText : TextEdit.PlainText
-                text: textFormat === TextEdit.RichText ? card.desk.markdown(card.body) : card.body
+                textFormat: card.assistant && !card.running ? TextEdit.RichText : TextEdit.PlainText
+                text: !card.prose ? "" : textFormat === TextEdit.RichText ? card.shell.desk.markdown(card.body) : card.body
                 font.family: T.sans
                 font.pixelSize: 15
-                color: card.issue ? T.red : T.body
+                font.hintingPreference: Font.PreferNoHinting
+                color: card.issue ? T.red : T.ink
                 activeFocusOnTab: false
+                onLinkActivated: link => {
+                    if (/^https?:\/\//i.test(link))
+                        Qt.openUrlExternally(link)
+                }
             }
         }
-        ColumnLayout {
+        ActionButton {
+            visible: card.prose && hovered.hovered && !card.running
+            x: bubble.x - width - 1
+            y: bubble.y + (card.user ? 5 : 0)
+            glyph: "copy"
+            implicitWidth: Math.min(card.margin - 1, 22)
+            implicitHeight: 23
+            iconSize: 13
+            tip: qsTr("复制消息") + " · " + card.stamp
+            onClicked: card.shell.desk.copy(card.body)
+        }
+        Column {
+            id: activity
             visible: !card.prose
-            Layout.fillWidth: true
-            spacing: 5
-            ActionButton {
+            width: parent.width
+            AbstractButton {
                 id: tool
-                Layout.fillWidth: true
-                Layout.preferredHeight: card.window.shortHeight ? 32 : 37
-                text: card.body
-                enabled: !!card.details
-                opacity: 1
+                objectName: "tool_" + card.kind
+                width: parent.width
+                height: 31
+                padding: 0
+                hoverEnabled: true
+                Accessible.name: card.body
+                Accessible.description: card.details
+                background: Rectangle {
+                    radius: 6
+                    color: tool.hovered || tool.visualFocus ? T.inset : "transparent"
+                }
                 contentItem: RowLayout {
-                    spacing: 10
+                    spacing: 9
                     Glyph {
-                        Layout.leftMargin: 6
-                        name: ({"read":"file-text", "edit":"file-pen", "search":"search", "terminal":"terminal", "approval":"shield-check"})[card.kind] || "info"
-                        color: T.muted; size: 17
+                        name: ({"read":"file-text", "edit":"file-pen", "search":"search", "terminal":"square-terminal",
+                                "approval":"shield-check", "tool":"plug", "plan":"list-checks"})[card.kind] || "info"
+                        color: card.failed ? T.amber : card.running ? T.blue : T.muted
+                        size: 15
                     }
                     LabelText {
-                        text: card.body; color: T.muted; size: 14
+                        text: ({"terminal": "Shell", "edit": qsTr("编辑"), "read": qsTr("读取"),
+                                "search": qsTr("搜索"), "tool": qsTr("工具")})[card.kind] || ""
+                        visible: !!text && text !== card.body
+                        size: 13
+                        color: T.muted
+                    }
+                    LabelText {
+                        Layout.fillWidth: true
                         elide: Text.ElideRight
-                        Layout.maximumWidth: Math.max(100, tool.width - 148)
-                    }
-                    Row {
-                        visible: card.kind === "edit" && card.desk.current.demo
-                        spacing: 6
-                        LabelText { text: "+" + card.window.additions; size: 12; strong: true; color: T.green }
-                        LabelText { text: "−" + card.window.removals; size: 12; strong: true; color: T.red }
+                        text: card.body.split("\n", 1)[0]
+                        size: 13
+                        color: card.failed ? T.amber : T.muted
                     }
                     Glyph {
-                        visible: !!card.details
+                        visible: card.running || card.failed
+                        name: card.failed ? "circle-alert" : "loader-circle"
+                        size: 14
+                        color: card.failed ? T.red : T.blue
+                        RotationAnimation on rotation { running: card.running; loops: Animation.Infinite; from: 0; to: 360; duration: 1500 }
+                    }
+                    Glyph {
+                        visible: card.unfolded || tool.hovered || tool.visualFocus
                         name: card.unfolded ? "chevron-down" : "chevron-right"
-                        color: T.soft; size: 14
-                    }
-                    Item { Layout.fillWidth: true }
-                    Glyph {
-                        visible: !!card.statusText
-                        name: card.statusText === "completed" ? "check" : card.statusText === "running" ? "loader" : "circle-alert"
-                        color: card.statusText === "completed" ? T.green : card.statusText === "running" ? T.accent : T.amber
-                        size: 16
-                        Layout.rightMargin: 8
+                        size: 13
                     }
                 }
                 onClicked: card.unfolded = !card.unfolded
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: detail.implicitHeight + 24
-                visible: card.unfolded
-                color: T.surface; radius: 8
-                LabelText {
-                    id: detail
-                    x: 14; y: 12; width: parent.width - 58
-                    wrapMode: Text.Wrap
-                    text: card.unfolded ? card.details : ""
-                    font.family: T.mono
-                    size: 12; color: T.muted
-                }
-                ActionButton {
-                    anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 4
-                    glyph: "copy"; tip: "复制详情"; iconSize: 14
-                    onClicked: card.desk.copy(card.details)
+            Loader {
+                width: parent.width
+                active: card.unfolded
+                visible: active
+                sourceComponent: Rectangle {
+                    implicitHeight: Math.min(240, output.contentHeightHint + 29)
+                    radius: 9
+                    color: T.inset
+                    border.color: T.line
+                    LabelText { x: 12; y: 7; size: 11; color: T.muted; text: card.stamp }
+                    ActionButton {
+                        x: parent.width - width - 4
+                        y: 3
+                        glyph: "copy"
+                        iconSize: 13
+                        implicitHeight: 24
+                        tip: qsTr("复制详情")
+                        onClicked: card.shell.desk.copy(output.text)
+                    }
+                    PlainOutput {
+                        id: output
+                        anchors.fill: parent
+                        anchors.topMargin: 28
+                        insetTop: 2
+                        text: card.body + (card.details && card.details !== card.body ? "\n\n" + card.details : "")
+                        size: 12
+                    }
                 }
             }
         }

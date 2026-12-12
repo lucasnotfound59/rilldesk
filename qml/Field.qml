@@ -3,19 +3,20 @@ import QtQuick.Controls.Basic
 
 TextField {
     id: input
-    implicitHeight: 39
-    leftPadding: 12
-    rightPadding: 12
+    implicitHeight: 36
+    leftPadding: 11
+    rightPadding: 11
     font.family: T.sans
     font.pixelSize: 14
-    color: T.body
+    font.hintingPreference: Font.PreferNoHinting
+    color: T.ink
     placeholderTextColor: T.soft
     selectByMouse: true
-    selectionColor: T.tint
-    selectedTextColor: T.active
+    selectionColor: T.selection
+    selectedTextColor: T.ink
     background: Rectangle {
         radius: 8
-        border.color: input.activeFocus ? T.accent : T.line
+        border.color: input.activeFocus ? T.focus : T.line
         color: "white"
     }
 }

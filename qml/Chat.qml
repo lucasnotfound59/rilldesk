@@ -5,14 +5,19 @@ import QtQuick.Layouts
 
 Item {
     id: chat
-    required property var window
-    readonly property var desk: window.desk
-    readonly property int gutter: Math.max(width > 600 ? 36 : 22, (width - 800) / 2)
+    required property var shell
+    readonly property var desk: shell.desk
+    readonly property var current: shell.current
+    readonly property int gutter: Math.max(width > 620 ? 28 : 20, Math.floor((width - 940) / 2))
+    readonly property bool compact: shell.height < 720
     function focusEditor() { composer.focusEditor() }
+    function insertReference(path) { composer.insertReference(path) }
+    function suggestTest() { composer.suggestTest() }
     function queueEnd() {
-        if (thread.follow)
+        if (thread.follow && visible)
             Qt.callLater(thread.end)
     }
+    onVisibleChanged: if (visible) queueEnd()
     Connections {
         target: chat.desk.messages
         function onTailChanged() { chat.queueEnd() }
@@ -20,14 +25,13 @@ Item {
     Connections {
         target: chat.desk
         function onSelected() { thread.follow = true; chat.queueEnd() }
-        function onCurrentChanged() { chat.queueEnd() }
     }
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
         Item {
-            Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.fillWidth: true
             ListView {
                 id: thread
                 objectName: "conversation"
@@ -42,8 +46,7 @@ Item {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: chat.desk.messages
-                spacing: 0
-                cacheBuffer: 900
+                cacheBuffer: 700
                 ScrollBar.vertical: ScrollBar {
                     width: 8
                     onPressedChanged: thread.follow = !pressed && thread.atYEnd
@@ -54,11 +57,13 @@ Item {
                 onMovementEnded: follow = atYEnd
                 header: Item {
                     width: thread.width
-                    height: chat.desk.messages.hasEarlier ? 68 : chat.window.shortHeight ? 16 : 28
+                    height: chat.desk.messages.hasEarlier ? 53 : 13
                     ActionButton {
                         anchors.centerIn: parent
                         visible: chat.desk.messages.hasEarlier
-                        text: "加载更早的消息"
+                        text: qsTr("加载更早的消息")
+                        iconSize: 14
+                        glyph: "history"
                         onClicked: {
                             thread.follow = false
                             const prior = chat.desk.messages.earlier()
@@ -67,80 +72,116 @@ Item {
                     }
                 }
                 delegate: MessageItem {
-                    window: chat.window
+                    shell: chat.shell
                     width: thread.width
                     margin: chat.gutter
                 }
                 footer: Item {
                     width: thread.width
-                    height: chat.desk.current.waiting ? request.implicitHeight + (chat.window.shortHeight ? 16 : 28) : chat.desk.current.busy ? 53 : 17
-                    ApprovalCard {
-                        id: request
-                        desk: chat.desk
-                        condensed: chat.window.shortHeight
-                        objectName: "approvalCard"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: chat.window.shortHeight ? 3 : 9
-                        width: thread.width - 2 * chat.gutter
-                        visible: chat.desk.current.waiting
-                    }
+                    height: chat.current.busy && !chat.current.waiting ? 42 : 13
                     Row {
-                        x: chat.gutter; y: 9; spacing: 10
-                        visible: chat.desk.current.busy && !chat.desk.current.waiting
+                        x: chat.gutter; y: 7; spacing: 9
+                        visible: chat.current.busy && !chat.current.waiting
                         Glyph {
-                            id: generating
-                            name: "loader"; color: T.accent; size: 16
+                            name: "loader-circle"
+                            size: 15
+                            color: T.muted
                             anchors.verticalCenter: parent.verticalCenter
-                            RotationAnimator on rotation { running: generating.visible; from: 0; to: 360; duration: 1350; loops: Animation.Infinite }
+                            RotationAnimation on rotation { running: chat.current.busy; loops: Animation.Infinite; from: 0; to: 360; duration: 1500 }
                         }
-                        LabelText { text: chat.desk.current.stopping ? "正在停止…" : chat.desk.current.agent + " 正在处理…"; color: T.muted; size: 13 }
+                        LabelText {
+                            size: 13
+                            color: T.muted
+                            text: chat.current.stopping ? qsTr("正在停止…") : qsTr("%1 正在工作…").arg(chat.current.agent)
+                        }
                     }
+                }
+            }
+            Column {
+                anchors.centerIn: parent
+                visible: thread.count === 0 && !chat.current.busy
+                width: Math.min(parent.width - 70, 470)
+                spacing: 12
+                Glyph { name: T.agentIcon(chat.current.agent); size: 28; anchors.horizontalCenter: parent.horizontalCenter }
+                LabelText {
+                    text: qsTr("与 %1 开始对话").arg(chat.current.agent)
+                    size: 19
+                    strong: true
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+                LabelText {
+                    width: parent.width
+                    text: chat.shell.demo ? qsTr("发送「运行测试」体验审批，或添加本地项目开始工作。")
+                                          : chat.current.path
+                    color: T.muted
+                    size: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideMiddle
+                }
+                ActionButton {
+                    visible: chat.shell.demo
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("添加项目")
+                    glyph: "folder-plus"
+                    variant: "outline"
+                    onClicked: chat.shell.openFolder()
                 }
             }
             ActionButton {
                 visible: !thread.follow && !thread.atYEnd
-                anchors.bottom: parent.bottom; anchors.bottomMargin: 9
                 anchors.horizontalCenter: parent.horizontalCenter
-                glyph: "arrow-down"; variant: "outline"; radius: 17
-                tip: "回到最新消息"
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 10
+                variant: "outline"
+                glyph: "arrow-down"
+                radius: 16
+                tip: qsTr("回到最新消息")
                 onClicked: { thread.follow = true; thread.end() }
             }
-            Column {
-                width: parent.width - 2 * chat.gutter
-                anchors.centerIn: parent
-                visible: !thread.count
-                spacing: 14
-                Image { width: 48; height: 48; source: "qrc:/assets/relay.svg"; sourceSize: Qt.size(96,96); anchors.horizontalCenter: parent.horizontalCenter }
-                LabelText {
-                    width: parent.width
-                    text: "在 " + chat.desk.current.name + " 中开始"
-                    size: 22; strong: true
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
-                }
-                LabelText {
-                    width: parent.width
-                    text: chat.desk.current.demo ? "离线演示 · 选择示例任务，或打开本地项目使用 Codex。" : chat.desk.current.path
-                    color: T.muted; size: 13
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
-                }
-                Row {
-                    visible: chat.desk.current.demo
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 10
-                    ActionButton { glyph: "code"; text: "查看代码"; variant: "outline"; onClicked: chat.desk.send("查看代码") }
-                    ActionButton { glyph: "terminal"; text: "运行测试"; variant: "outline"; onClicked: chat.desk.send("运行测试") }
-                }
+        }
+        ApprovalCard {
+            id: approval
+            objectName: "approvalCard"
+            desk: chat.desk
+            visible: chat.current.waiting
+            maximum: Math.min(280, Math.round(chat.height * 0.45))
+            Layout.fillWidth: true
+            Layout.leftMargin: chat.gutter
+            Layout.rightMargin: chat.gutter
+            Layout.bottomMargin: 10
+        }
+        ActionButton {
+            visible: chat.desk.tabs.length > 1 && !chat.current.waiting && !chat.compact
+            objectName: "agentList"
+            Layout.leftMargin: chat.gutter
+            Layout.bottomMargin: 11
+            text: qsTr("%1 个智能体").arg(chat.desk.tabs.length)
+            glyph: "circle-dot"
+            iconColor: T.blue
+            iconSize: 13
+            tone: T.muted
+            size: 12
+            implicitHeight: 28
+            variant: "outline"
+            fill: "white"
+            radius: 14
+            onClicked: {
+                const items = chat.desk.tabs.map((tab, index) => ({
+                    key: tab.id, icon: T.agentIcon(tab.agent), label: tab.agent + " · " + (index + 1),
+                    hint: tab.waiting ? qsTr("等待审批") : tab.busy ? qsTr("运行中") : tab.updated,
+                    checked: tab.id === chat.current.id
+                }))
+                chat.shell.choices(this, items, id => chat.desk.select(id))
             }
         }
         Composer {
             id: composer
-            window: chat.window
+            shell: chat.shell
             Layout.fillWidth: true
             Layout.leftMargin: chat.gutter
             Layout.rightMargin: chat.gutter
-            Layout.bottomMargin: chat.window.shortHeight ? 10 : 16
+            Layout.bottomMargin: chat.compact ? 10 : 17
+            onSubmitted: { thread.follow = true; chat.queueEnd() }
         }
     }
 }

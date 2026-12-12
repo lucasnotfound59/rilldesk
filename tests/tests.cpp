@@ -23,7 +23,7 @@ static bool click(QQuickWindow *win, const QString &name) {
     QCoreApplication::processEvents();
     const auto frame = win->grabWindow();
     if (qEnvironmentVariableIsSet("RELAY_CAPTURE"))
-        frame.save("step-" + name + ".png");
+        frame.save("step-" + QString(name).replace("/", "_") + ".png");
     auto *item = findItem(win->contentItem(), name);
     if (!item || !item->isEnabled())
         return false;
@@ -58,7 +58,7 @@ private slots:
 
     void diff() {
         const auto demo = Review::files(Store::demoPatch());
-        QCOMPARE(demo.size(), 3);
+        QCOMPARE(demo.size(), 8);
         const auto first = demo.first().toMap();
         QCOMPARE(first["name"].toString(), "useSearch.ts");
         QCOMPARE(first["added"].toInt(), 10);
@@ -76,7 +76,7 @@ private slots:
 
     void pagination() {
         Store store(":memory:");
-        auto sid = store.addSession(1, "长会话", "Codex", 1);
+        auto sid = store.createWorkspace(1, "Codex", "长会话");
         for (int i = 0; i < 325; ++i)
             store.addMessage(sid, "user", QString::number(i));
         Messages messages(store);
@@ -91,12 +91,13 @@ private slots:
 
     void sessionIsolation() {
         Workbench desk(":memory:");
+        QVERIFY(desk.send("测试"));
         QVERIFY(desk.current()["waiting"].toBool());
         QVERIFY(!desk.send("测试"));
         desk.decide(false);
         QVERIFY(desk.current()["busy"].toBool());
         const auto original = desk.current()["id"].toLongLong();
-        desk.newSession(2, "Pi");
+        desk.addTab("Pi");
         const auto pi = desk.current()["id"].toLongLong();
         QCOMPARE(desk.current()["agent"].toString(), "Pi");
         QVERIFY(desk.send("运行测试"));
@@ -116,6 +117,111 @@ private slots:
         QCOMPARE(field(desk.messages(), desk.messages()->rowCount() - 1, "body"), "已停止生成");
     }
 
+    void dataMigration() {
+        const auto db = workspace.filePath("legacy.sqlite");
+        {
+            auto legacy = QSqlDatabase::addDatabase("QSQLITE", "legacy");
+            legacy.setDatabaseName(db);
+            QVERIFY(legacy.open());
+            for (const auto sql : {
+                "CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT, path TEXT UNIQUE, demo INTEGER)",
+                "CREATE TABLE sessions (id INTEGER PRIMARY KEY, project INTEGER REFERENCES projects(id),"
+                " title TEXT, agent TEXT, updated INTEGER, thread TEXT, patch TEXT, draft TEXT, model TEXT,"
+                " writable INTEGER DEFAULT 0, examplePending INTEGER DEFAULT 0)",
+                "CREATE TABLE messages (id INTEGER PRIMARY KEY, session INTEGER REFERENCES sessions(id),"
+                " kind TEXT, body TEXT, details TEXT, state TEXT, time INTEGER)",
+                "INSERT INTO projects VALUES(17, 'test', 'demo://test', 1)",
+                "INSERT INTO sessions VALUES(82,17,'old','Codex',22,'thread-1','','draft','model',0,1)",
+                "INSERT INTO messages VALUES(25,82,'user','one','','running',22)"
+            }) {
+                QSqlQuery q(legacy);
+                QVERIFY(q.exec(sql));
+            }
+        }
+        QSqlDatabase::removeDatabase("legacy");
+        for (int i = 0; i < 2; ++i) {
+            Workbench desk(db);
+            QCOMPARE(desk.workspaces().size(), 1);
+            QCOMPARE(desk.current()["workspace"].toLongLong(), 82);
+            QCOMPARE(desk.current()["thread"].toString(), "thread-1");
+            QCOMPARE(desk.current()["draft"].toString(), "draft");
+            QCOMPARE(desk.current()["waiting"].toBool(), true);
+            QCOMPARE(field(desk.messages(), 0, "body"), "one");
+            QCOMPARE(field(desk.messages(), 0, "statusText"), "interrupted");
+            if (i == 1) {
+                desk.decide(false);
+                QVERIFY(!desk.current()["waiting"].toBool());
+                desk.stop();
+            }
+        }
+    }
+
+    void tabHistory() {
+        const auto db = workspace.filePath("tabs.sqlite");
+        qint64 sid = 0;
+        {
+            Workbench desk(db);
+            desk.newWorkspace(1, "Pi");
+            QCOMPARE(desk.tabs().size(), 1);
+            sid = desk.current()["id"].toLongLong();
+            desk.saveDraft("pi draft");
+            desk.pin(true);
+            desk.rename("history project");
+            desk.addTab("ACP");
+            desk.configure("example", true, "high");
+            QCOMPARE(desk.tabs().size(), 2);
+            desk.saveDraft("other");
+            const auto acp = desk.current()["id"].toLongLong();
+            desk.closeTab(acp);
+            QCOMPARE(desk.current()["draft"].toString(), "pi draft");
+            desk.select(acp);
+            QCOMPARE(desk.current()["draft"].toString(), "other");
+            QCOMPARE(desk.current()["effort"].toString(), "");
+            QVERIFY(desk.send("check-hidden-%_"));
+            desk.closeTab(acp);
+            QCOMPARE(desk.tabs().size(), 2);
+            desk.stop();
+            desk.closeTab(acp);
+            desk.markDone(true);
+            desk.archive();
+            QVERIFY(desk.current()["id"].toLongLong() != sid);
+            QCOMPARE(desk.history("%_").size(), 1);
+            const auto item = desk.history("CHECK-hidden").first().toMap();
+            QVERIFY(item["closed"].toBool());
+            QVERIFY(item["archived"].toBool());
+            desk.select(sid);
+            QCOMPARE(desk.current()["status"].toString(), "done");
+            QVERIFY(desk.current()["pinned"].toBool());
+            QCOMPARE(desk.tabs().size(), 1);
+        }
+        Workbench desk(db);
+        QCOMPARE(desk.current()["id"].toLongLong(), sid);
+        QCOMPARE(desk.current()["draft"].toString(), "pi draft");
+        QVERIFY(!desk.current()["archived"].toBool());
+    }
+
+    void commands() {
+        Workbench desk(":memory:");
+        desk.command()->run("invalid");
+        QCOMPARE(desk.command()->state(), "failed");
+        desk.openProject(QUrl::fromLocalFile(workspace.path()));
+        auto *first = desk.command();
+        first->run("\"" + fixture + "\" --print \"a b\" ; hello");
+        QTRY_COMPARE(first->state(), "exited");
+        QCOMPARE(first->exitCode(), 0);
+        QCOMPARE(first->output().trimmed(), "a b|;|hello");
+        first->run("\"" + fixture + "\" --pause");
+        QVERIFY(first->busy());
+        QVERIFY(desk.anyRunning());
+        desk.newWorkspace(1, "Codex");
+        QVERIFY(first != desk.command());
+        desk.stopAll();
+        QTRY_COMPARE(first->state(), "stopped");
+        first->clear();
+        QCOMPARE(first->state(), "idle");
+        QVERIFY(!desk.anyRunning());
+    }
+
     void profileAndRestore() {
         const auto db = workspace.filePath("test.sqlite");
         const auto local = QUrl::fromLocalFile(workspace.path());
@@ -126,10 +232,10 @@ private slots:
                 desk.openProject(local);
                 QCOMPARE(desk.projects().size(), 4);
                 QVERIFY(!desk.current()["demo"].toBool());
-                desk.setExecutable(fixture);
+                desk.profiles()->save("Codex", fixture);
                 desk.rename("本地项目");
             } else {
-                QCOMPARE(desk.executable(), fixture);
+                QCOMPARE(desk.profiles()->get("Codex")["program"].toString(), QDir::toNativeSeparators(fixture));
                 QCOMPARE(desk.current()["title"].toString(), "本地项目");
                 QCOMPARE(desk.current()["draft"].toString(), "draft");
                 QCOMPARE(desk.changes().size(), 1);
@@ -192,39 +298,96 @@ private slots:
         }
     }
 
+
+    void languageChoice() {
+        QSettings().remove("ui/language");
+        {
+            Language language(true, "zh_CN");
+            QCOMPARE(language.locale(), "zh_CN");
+            language.setChoice("en");
+            QCOMPARE(language.locale(), "en");
+            QCOMPARE(Workbench::tr("刚刚"), "now");
+            language.setChoice("unknown");
+            QCOMPARE(language.choice(), "en");
+        }
+        {
+            Language language(true);
+            QCOMPARE(language.choice(), "en");
+            QCOMPARE(language.locale(), "en");
+            language.setChoice("zh_CN");
+            QCOMPARE(Workbench::tr("刚刚"), "刚刚");
+        }
+        {
+            Language language(false, "en");
+            QCOMPARE(language.locale(), "en");
+            language.setChoice("system");
+            QVERIFY(language.locale() == "zh_CN" || language.locale() == "en");
+        }
+        QCOMPARE(QSettings().value("ui/language").toString(), "zh_CN");
+        QSettings().remove("ui/language");
+    }
+
     void interface() {
+        Language language(false, "zh_CN");
         Workbench desk(":memory:");
         QQmlApplicationEngine engine;
         QSignalSpy warnings(&engine, &QQmlEngine::warnings);
-        loadUi(engine, desk);
+        loadUi(engine, desk, language);
         QCOMPARE(engine.rootObjects().size(), 1);
         auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(win);
         win->resize(1400, 900);
         QVERIFY(QTest::qWaitForWindowExposed(win));
-        QTest::qWait(100);
+        QTest::qWait(80);
         auto *root = win->contentItem();
         auto *review = findItem(root, "reviewPane");
         auto *content = findItem(root, "messageContent");
-        auto *approval = findItem(root, "approvalCard");
-        QVERIFY(content && approval && review);
+        QVERIFY(content && review);
         QCOMPARE(review->mapToScene(QPointF()).x(), 1400.0 - review->width());
-        QCOMPARE(findItem(root, "sidebar")->width(), 252.0);
-        QVERIFY(qAbs(approval->mapToScene(QPointF()).x() - 288.0) < 1);
+        QCOMPARE(findItem(root, "sidebar")->width(), 272.0);
         QCOMPARE(win->grabWindow().size(), win->size() * win->devicePixelRatio());
-        QCOMPARE(content->mapToScene(QPointF()).x(), approval->mapToScene(QPointF()).x());
-        QVERIFY(approval->mapToScene(approval->boundingRect().bottomRight()).y() < 744);
-        QVERIFY(click(win, "changedFile1"));
-        QCOMPARE(review->property("fileIndex").toInt(), 1);
-        QVERIFY(click(win, "expandReview"));
-        QVERIFY(win->property("expanded").toBool());
-        QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!win->property("expanded").toBool());
+        QCOMPARE(content->mapToScene(QPointF()).x(), 300.0);
+        QVERIFY(click(win, "file_src/hooks/useSearch.ts"));
+        QTRY_COMPARE(win->property("previewPath").toString(), "src/hooks/useSearch.ts");
+        QTRY_VERIFY(findItem(root, "inspectorLines"));
+        QTRY_VERIFY(findItem(root, "inspectorLines")->property("count").toInt() > 8);
+        auto *codeRow = findItem(root, "codeRow1");
+        auto *sourceLine = findItem(root, "sourceLine1");
+        QVERIFY(codeRow && sourceLine);
+        QVERIFY(codeRow->height() <= 26);
+        QCOMPARE(sourceLine->property("textFormat").toInt(), int(Qt::RichText));
+        QVERIFY(sourceLine->property("text").toString().contains("  <font"));
+        QVERIFY(click(win, "raw"));
+        QTRY_VERIFY(!findItem(root, "inspectorLines"));
+        QVERIFY(click(win, "closePreview"));
+        QCOMPARE(win->property("page").toString(), "chat");
+        QVERIFY(click(win, "tool_terminal"));
+        QVERIFY(click(win, "tool_terminal"));
+        QVERIFY(click(win, "runCommand"));
+        QTRY_VERIFY(desk.current()["waiting"].toBool());
+        QTRY_VERIFY(findItem(root, "approvalCard"));
+        QVERIFY(click(win, "settings"));
+        QTRY_VERIFY(findItem(root, "codexPath"));
+        QVERIFY(click(win, "language_en"));
+        QTRY_COMPARE(language.locale(), "en");
+        QTRY_COMPARE(desk.current()["title"].toString(), "Improve search");
+        QTRY_COMPARE(desk.current()["approval"].toMap()["title"].toString(), "Allow command?");
+        QCOMPARE(field(desk.messages(), 0, "body"), "Debounce search by 300ms, cancel stale requests, and add tests.");
+        QCOMPARE(field(desk.messages(), desk.messages()->rowCount() - 1, "body"), "运行测试");
+        QVERIFY(click(win, "language_zh_CN"));
+        QTRY_COMPARE(desk.current()["title"].toString(), "优化搜索体验");
+        QVERIFY(click(win, "profile_ACP"));
+        QTRY_VERIFY(findItem(root, "acpArguments"));
+        QVERIFY(click(win, "saveSettings"));
+        QTRY_VERIFY(!findItem(root, "acpArguments"));
         QVERIFY(click(win, "approve"));
         QVERIFY(!desk.current()["waiting"].toBool());
         QTRY_VERIFY(!desk.current()["busy"].toBool());
         QVERIFY(click(win, "newSession"));
-        QCOMPARE(desk.messages()->rowCount(), 0);
+        QTRY_VERIFY(findItem(root, "option_Pi"));
+        QVERIFY(click(win, "option_Pi"));
+        QTRY_COMPARE(desk.messages()->rowCount(), 0);
+        QCOMPARE(desk.current()["agent"].toString(), "Pi");
         QVERIFY(click(win, "editor"));
         QTest::keyClick(win, Qt::Key_A);
         QTest::keyClick(win, Qt::Key_Return, Qt::ShiftModifier);
@@ -236,12 +399,13 @@ private slots:
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(!desk.current()["busy"].toBool());
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(findItem(root, "search")->hasActiveFocus());
-        QMetaObject::invokeMethod(win, "settings");
-        QTest::qWait(50);
-        QVERIFY(findItem(root, "codexPath"));
+        QTRY_VERIFY(findItem(root, "search") && findItem(root, "search")->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_Escape);
-        QTRY_VERIFY(!findItem(root, "codexPath"));
+        QTRY_VERIFY(!findItem(root, "search"));
+        QVERIFY(click(win, "newWorkspace"));
+        QTRY_VERIFY(findItem(root, "workspaceName"));
+        QVERIFY(click(win, "createWorkspace"));
+        QTRY_COMPARE(desk.tabs().size(), 1);
         QMetaObject::invokeMethod(win, "openFolder");
         auto *folder = win->findChild<QObject *>("folderPicker");
         QVERIFY(folder);
@@ -249,13 +413,22 @@ private slots:
         QMetaObject::invokeMethod(folder, "reject");
         QTRY_VERIFY(!folder->property("visible").toBool());
         desk.openProject(QUrl::fromLocalFile(workspace.path()));
-        QMetaObject::invokeMethod(win, "settings");
-        QTest::qWait(50);
-        QVERIFY(findItem(root, "codexPath"));
-        if (qEnvironmentVariableIsSet("RELAY_CAPTURE"))
-            win->grabWindow().save("step-local.png");
-        QVERIFY(click(win, "saveSettings"));
-        QTRY_VERIFY(!findItem(root, "codexPath"));
+        QTRY_VERIFY(!desk.repository()->busy());
+        QVERIFY(click(win, "newSession"));
+        QTRY_VERIFY(findItem(root, "option_ACP"));
+        QVERIFY(click(win, "option_ACP"));
+        QTRY_COMPARE(desk.current()["agent"].toString(), "ACP");
+        QVERIFY(!desk.send("test"));
+        QVERIFY(click(win, "permission"));
+        QTRY_VERIFY(findItem(root, "option_write"));
+        QVERIFY(click(win, "option_write"));
+        QTRY_VERIFY(findItem(root, "confirm"));
+        QVERIFY(click(win, "confirm"));
+        QVERIFY(desk.current()["writable"].toBool());
+        QVERIFY(click(win, "runCommand"));
+        QTRY_VERIFY(findItem(root, "commandLine"));
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!findItem(root, "commandLine"));
         win->resize(800, 600);
         QTRY_VERIFY(!findItem(root, "sidebar"));
         QVERIFY(!findItem(root, "reviewPane"));

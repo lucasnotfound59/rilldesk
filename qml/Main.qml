@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -6,177 +7,276 @@ import QtQuick.Dialogs
 ApplicationWindow {
     id: root
     required property var desk
-    title: "Relay  ·  " + root.desk.current.title
-    width: Math.max(minimumWidth, Math.min(1400, Screen.desktopAvailableWidth - 65))
-    height: Math.max(minimumHeight, Math.min(900, Screen.desktopAvailableHeight - 85))
-    minimumWidth: 760
-    minimumHeight: 555
-    visible: true
-    color: "white"
-    property bool narrow: width < 955
+    required property var language
+    readonly property var current: desk.current
+    readonly property var repo: desk.repository
+    readonly property bool demo: !!current.demo
+    readonly property var changes: demo || !repo.isGit ? desk.changes : repo.changes
+    readonly property bool hasGit: !demo && repo.isGit
+    property string page: "chat"
+    property string previewPath: ""
+    property string previewMode: ""
+    property var sample: ({})
+    readonly property var preview: sample.path ? sample : repo.preview
+    property int previousWorkspace: current.workspace
+    readonly property bool narrow: width < 950
+    readonly property bool compact: width < 1110
     property bool sideOpen: !narrow
-    property bool compact: width - (sideOpen && !narrow ? side.width : 0) < 872
     property bool reviewOpen: !compact
-    property bool expanded: false
-    property int additions: review.additions
-    property int removals: review.removals
-    readonly property real reviewWidth: compact ? Math.min(500, workspace.width * 0.78)
-                                                : Math.max(362, Math.min(514, workspace.width * 0.36))
-    readonly property bool shortHeight: height < 800
-    readonly property int headerHeight: shortHeight ? 55 : 63
-    readonly property bool shortcutsActive: !dialogs.visible && !picker.visible
-    function hideReview() { reviewOpen = false; expanded = false }
-    function toggleReview() {
-        if (reviewOpen)
-            hideReview()
-        else {
-            reviewOpen = true
-            if (narrow)
-                sideOpen = false
-        }
-    }
-    function settings() { dialogs.openSettings() }
-    function shortcuts() { dialogs.openShortcuts() }
-    function agents() { dialogs.openAgents() }
+    property int sideWidth: 272
+    property int reviewWidth: 322
+    readonly property bool modalOpen: dialogs.visible || picker.visible || menu.visible
+    readonly property bool overlayOpen: narrow && sideOpen || compact && reviewOpen
+    property bool quitting: false
+    title: current.title + " — Relay"
+    color: "white"
+    width: Math.max(minimumWidth, Math.min(1400, Screen.desktopAvailableWidth - 64))
+    height: Math.max(minimumHeight, Math.min(900, Screen.desktopAvailableHeight - 84))
+    minimumWidth: 740
+    minimumHeight: 548
+    visible: true
+
+    function choices(anchor, items, callback, menuWidth) { menu.show(anchor, items, callback, menuWidth) }
+    function dialog(which) { dialogs.show(which) }
+    function settings() { dialog("settings") }
     function openFolder() { picker.open() }
-    function showSearch() {
-        sideOpen = true
-        Qt.callLater(side.searchFocus)
+    function toggleReview() {
+        reviewOpen = !reviewOpen
+        if (narrow && reviewOpen)
+            sideOpen = false
+    }
+    function toggleSide() {
+        sideOpen = !sideOpen
+        if (narrow && sideOpen)
+            reviewOpen = false
+    }
+    function closeOverlays() {
+        if (narrow)
+            sideOpen = false
+        if (compact)
+            reviewOpen = false
+    }
+    function inspector(path, mode) {
+        previewPath = path
+        previewMode = mode
+        sample = ({})
+        if (demo || mode === "agent" || (!hasGit && mode !== "file")) {
+            const file = desk.changes.find(f => f.path === path)
+            if (!file)
+                return
+            sample = {path: path, text: file.patch, lines: file.lines, mode: "diff", binary: file.binary}
+        } else {
+            repo.inspect(path, mode)
+        }
+        page = "preview"
+        closeOverlays()
+    }
+    function closePreview() {
+        previewPath = ""
+        previewMode = ""
+        sample = ({})
+        if (page === "preview")
+            page = "chat"
+        repo.inspect("", "")
+    }
+    function runSample() { chat.suggestTest() }
+    function switchTab(direction) {
+        const tabs = desk.tabs
+        const pos = tabs.findIndex(row => row.id === current.id)
+        if (tabs.length > 1)
+            desk.select(tabs[(pos + direction + tabs.length) % tabs.length].id)
+        page = "chat"
+    }
+    function focusEditor() {
+        closeOverlays()
+        page = "chat"
+        Qt.callLater(chat.focusEditor)
+    }
+    function attach(path) {
+        focusEditor()
+        chat.insertReference(path)
+    }
+    function selectAgent(anchor) {
+        const items = ["Codex", "Pi", "ACP"].map(name => ({
+            key: name, icon: T.agentIcon(name), label: name,
+            hint: demo ? qsTr("离线演示") : desk.profiles.get(name).available ? qsTr("已找到本地程序") : qsTr("需在设置中配置")
+        }))
+        if (!demo)
+            items.push({divider: true}, {key: "command", icon: "square-terminal", label: qsTr("运行命令")})
+        choices(anchor, items, key => {
+            if (key === "command")
+                page = "command"
+            else
+                desk.addTab(key)
+        })
+    }
+    function toast(text) {
+        toastLabel.text = text
+        toastTimer.restart()
+    }
+    function dismissOrStop() {
+        if (overlayOpen)
+            closeOverlays()
+        else if (page !== "chat")
+            page = "chat"
+        else if (current.busy)
+            desk.stop()
+    }
+    function finish() {
+        quitting = true
+        desk.stopAll()
+        if (!desk.anyRunning)
+            close()
+    }
+    onClosing: close => {
+        if (!quitting && desk.anyRunning) {
+            close.accepted = false
+            dialog("quit")
+        }
     }
     onNarrowChanged: sideOpen = !narrow
     onCompactChanged: reviewOpen = !compact
-    onReviewOpenChanged: if (!reviewOpen) expanded = false
-
+    Component.onCompleted: previousWorkspace = current.workspace
+    Connections {
+        target: root.desk
+        function onSelected() {
+            if (root.previousWorkspace !== root.current.workspace || root.sample.path)
+                root.closePreview()
+            root.previousWorkspace = root.current.workspace
+            root.page = "chat"
+            root.closeOverlays()
+            Qt.callLater(chat.focusEditor)
+        }
+        function onNotice(text) { root.toast(text) }
+        function onNavigationChanged() {
+            if (root.quitting && !root.desk.anyRunning)
+                Qt.callLater(root.close)
+        }
+    }
+    Connections {
+        target: root.language
+        function onChanged() { if (menu.visible) menu.close() }
+    }
     FolderDialog {
         id: picker
         objectName: "folderPicker"
-        title: "打开本地项目"
+        title: qsTr("添加本地项目")
         options: FolderDialog.DontUseNativeDialog
-        onAccepted: {
-            root.desk.openProject(selectedFolder)
-            if (root.narrow)
-                root.sideOpen = false
-            root.hideReview()
-        }
+        onAccepted: root.desk.openProject(selectedFolder)
     }
-    Shortcut { enabled: root.shortcutsActive; sequence: "Ctrl+K"; onActivated: root.showSearch() }
-    Shortcut { enabled: root.shortcutsActive; sequences: [StandardKey.New]; onActivated: side.add(root.desk.current.project) }
-    Shortcut { enabled: root.shortcutsActive; sequences: [StandardKey.Open]; onActivated: root.openFolder() }
-    Shortcut { enabled: root.shortcutsActive; sequence: "Ctrl+B"; onActivated: root.sideOpen = !root.sideOpen }
-    Shortcut { enabled: root.shortcutsActive; sequence: "Ctrl+Shift+D"; onActivated: root.toggleReview() }
-    Shortcut { enabled: root.shortcutsActive; sequence: "Ctrl+L"; onActivated: chat.focusEditor() }
-    Shortcut { enabled: root.shortcutsActive; sequence: "Ctrl+,"; onActivated: root.settings() }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+K"; onActivated: root.dialog("history") }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+N"; onActivated: root.dialog("workspace") }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+T"; onActivated: root.desk.addTab(root.current.agent) }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+O"; onActivated: root.openFolder() }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+B"; onActivated: root.toggleSide() }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+Shift+D"; onActivated: root.toggleReview() }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+L"; onActivated: root.focusEditor() }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+,"; onActivated: root.settings() }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+/"; onActivated: root.dialog("shortcuts") }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+Tab"; onActivated: root.switchTab(1) }
+    Shortcut { enabled: !root.modalOpen; sequence: "Ctrl+Shift+Tab"; onActivated: root.switchTab(-1) }
+    Shortcut { enabled: !root.modalOpen && !root.demo; sequence: "Ctrl+`"; onActivated: root.page = "command" }
+    Shortcut { enabled: !root.modalOpen; sequence: "Escape"; onActivated: root.dismissOrStop() }
     Shortcut {
-        enabled: root.shortcutsActive
-        sequence: "Escape"
+        enabled: !root.modalOpen
+        sequence: "Ctrl+W"
         onActivated: {
-            if (root.expanded)
-                root.expanded = false
-            else if (root.sideOpen && root.narrow)
-                root.sideOpen = false
-            else if (root.reviewOpen && root.compact)
-                root.hideReview()
-            else if (root.desk.current.busy)
-                root.desk.stop()
+            if (root.page === "preview")
+                root.closePreview()
+            else if (root.page === "command")
+                root.page = "chat"
+            else
+                root.desk.closeTab(root.current.id)
         }
     }
-    Item {
-        id: workspace
+
+    ColumnLayout {
+        id: center
         anchors.fill: parent
         anchors.leftMargin: root.sideOpen && !root.narrow ? side.width : 0
-        RowLayout {
-            id: toolbar
-            width: parent.width
-            height: root.headerHeight
-            spacing: 10
-            Item { implicitWidth: root.sideOpen ? 15 : 7 }
-            ActionButton {
-                visible: !root.sideOpen
-                glyph: "panel-left"; tip: "展开侧栏  " + T.ctrl + "+B"
-                onClicked: root.sideOpen = true
-            }
-            Glyph { name: "folder"; size: 17 }
-            LabelText { text: root.desk.current.name; size: 14; color: T.muted; Layout.maximumWidth: 154; elide: Text.ElideMiddle }
-            Glyph { name: "chevron-right"; size: 15; color: "#a5aaba" }
-            LabelText {
-                text: root.desk.current.title; size: 16; strong: true
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-            }
-            ActionButton {
-                id: mode
-                glyph: root.desk.current.demo ? "flask-conical" : "hard-drive"
-                text: root.desk.current.demo ? "演示模式" : "本地模式"
-                fill: root.desk.current.demo ? T.light : "#edf9f2"
-                tone: root.desk.current.demo ? T.accent : T.green
-                radius: 15; size: 12; iconSize: 14; implicitHeight: 29
-                onClicked: root.settings()
-            }
-            Rectangle { implicitWidth: 1; implicitHeight: 20; color: T.line; Layout.leftMargin: 4 }
-            ActionButton {
-                objectName: "toggleReview"
-                glyph: "panel-right"
-                variant: root.reviewOpen ? "tinted" : "ghost"
-                tip: "文件变更  " + T.ctrl + "+Shift+D"
-                iconSize: 18
-                onClicked: root.toggleReview()
-            }
-            ActionButton {
-                glyph: "ellipsis"; tip: "会话选项"; iconSize: 19
-                onClicked: dialogs.openSession()
-            }
-            Item { implicitWidth: 9 }
-        }
-        Rectangle { width: parent.width; height: 1; y: root.headerHeight - 1; color: T.line }
-        Chat {
-            id: chat
-            window: root
-            anchors.fill: parent
-            anchors.topMargin: root.headerHeight
-            anchors.rightMargin: !root.compact && root.reviewOpen ? root.reviewWidth : 0
-            visible: !root.expanded
-        }
-        Rectangle {
-            anchors.fill: chat
-            color: "#300e1231"
-            visible: root.compact && root.reviewOpen && !root.expanded
-            MouseArea { anchors.fill: parent; onClicked: root.hideReview() }
-        }
-        ReviewPane {
-            id: review
-            window: root
-            anchors.top: toolbar.bottom
-            anchors.bottom: parent.bottom
-            anchors.right: parent.right
-            width: root.expanded ? parent.width : root.reviewWidth
-            visible: root.reviewOpen
+        anchors.rightMargin: root.reviewOpen && !root.compact ? review.width : 0
+        spacing: 0
+        WorkspaceHeader { shell: root; Layout.fillWidth: true }
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: root.page === "chat" ? 0 : root.page === "preview" ? 1 : 2
+            Chat { id: chat; shell: root }
+            Inspector { shell: root }
+            CommandPane { shell: root }
         }
     }
     Rectangle {
         anchors.fill: parent
-        visible: root.sideOpen && root.narrow
-        color: "#300e1231"
-        MouseArea { anchors.fill: parent; onClicked: root.sideOpen = false }
+        visible: root.overlayOpen
+        color: "#27000000"
+        z: 2
+        MouseArea { anchors.fill: parent; onClicked: root.closeOverlays() }
     }
     Sidebar {
         id: side
         objectName: "sidebar"
-        window: root
+        shell: root
         visible: root.sideOpen
-        width: root.width >= 1160 ? 252 : 231
+        width: Math.min(root.sideWidth, Math.max(236, root.width * 0.26))
         height: parent.height
+        z: root.narrow ? 3 : 1
     }
-    WorkbenchDialogs { id: dialogs; window: root }
-    Connections {
-        target: root.desk
-        function onNotice(text) { noticeText.text = text; toast.open(); dismiss.restart() }
+    ReviewPane {
+        id: review
+        objectName: "reviewPane"
+        shell: root
+        visible: root.reviewOpen
+        anchors.right: parent.right
+        width: root.compact ? Math.max(325, root.reviewWidth) : Math.min(root.reviewWidth, root.width * 0.29)
+        height: parent.height
+        z: root.compact ? 3 : 1
     }
-    Popup {
+    MouseArea {
+        x: side.width - 3
+        width: 6
+        z: 4
+        height: parent.height
+        visible: side.visible && !root.narrow
+        cursorShape: Qt.SplitHCursor
+        onPositionChanged: mouse => { if (pressed) root.sideWidth = Math.max(218, Math.min(390, x + mouse.x)) }
+        onDoubleClicked: root.sideWidth = 272
+    }
+    MouseArea {
+        x: review.x - 3
+        width: 6
+        z: 4
+        height: parent.height
+        visible: review.visible && !root.compact
+        cursorShape: Qt.SplitHCursor
+        onPositionChanged: mouse => { if (pressed) root.reviewWidth = Math.max(264, Math.min(530, root.width - x - mouse.x)) }
+        onDoubleClicked: root.reviewWidth = 322
+    }
+    WorkbenchDialogs { id: dialogs; shell: root }
+    ChoiceMenu { id: menu }
+    Rectangle {
         id: toast
-        x: Math.round((parent.width - width) / 2); y: 75
-        padding: 13
-        background: Rectangle { radius: 10; color: "#293044" }
-        contentItem: LabelText { id: noticeText; color: "white"; size: 13 }
-        Timer { id: dismiss; interval: 1800; onTriggered: toast.close() }
+        parent: Overlay.overlay
+        z: 20
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 18
+        width: Math.min(Math.max(100, toastLabel.implicitWidth + 32), root.width - 80, 660)
+        height: Math.min(parent.height / 3, toastLabel.implicitHeight + 19)
+        color: T.ink
+        visible: toastTimer.running
+        radius: 9
+        LabelText {
+            id: toastLabel
+            anchors.centerIn: parent
+            width: parent.width - 32
+            height: parent.height - 12
+            wrapMode: Text.Wrap
+            elide: Text.ElideRight
+            size: 13
+            color: "white"
+            horizontalAlignment: Text.AlignHCenter
+        }
+        Timer { id: toastTimer; interval: 3500 }
     }
 }

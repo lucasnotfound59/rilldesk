@@ -5,171 +5,183 @@ import QtQuick.Layouts
 
 Popup {
     id: dialog
-    objectName: "controls"
-    required property var window
-    readonly property var desk: window.desk
-    property string page
-    property bool writable: false
-    readonly property bool config: page === "会话设置"
-    readonly property bool session: page === "会话选项"
-    readonly property bool agents: page === "选择智能体"
-    readonly property bool shortcuts: page === "键盘快捷键"
-    function openSettings() {
-        page = "会话设置"
-        writable = dialog.desk.current.writable
-        path.text = dialog.desk.executable
-        modelId.text = dialog.desk.current.model
+    required property var shell
+    readonly property var desk: shell.desk
+    readonly property var current: shell.current
+    property string page: ""
+    readonly property var titles: ({
+        history: qsTr("历史记录"), settings: qsTr("设置"), shortcuts: qsTr("键盘快捷键"),
+        workspace: qsTr("新建工作区"), rename: qsTr("重命名工作区"), model: qsTr("设置模型"),
+        worktree: qsTr("新建 Git 工作树"), commit: qsTr("提交变更"),
+        permission: qsTr("确认权限"), quit: qsTr("退出 Relay")
+    })
+    function show(key) {
+        page = key
         open()
+        Qt.callLater(focusInput)
     }
-    function openSession() {
-        page = "会话选项"
-        title.text = dialog.desk.current.title
-        open()
-        title.forceActiveFocus()
-        title.selectAll()
-    }
-    function openShortcuts() { page = "键盘快捷键"; open() }
-    function openAgents() { page = "选择智能体"; open() }
-    function save() {
-        if (session)
-            dialog.desk.rename(title.text)
-        if (config) {
-            dialog.desk.executable = path.text
-            if (!dialog.desk.current.demo)
-                dialog.desk.configure(modelId.text, writable)
+    function focusInput() {
+        if (!visible)
+            return
+        const name = ({history: "search", model: "name", rename: "name", workspace: "workspaceName",
+                       worktree: "branchName", commit: "commitMessage"})[page]
+        if (!name)
+            return
+        function find(item) {
+            if (item.objectName === name) {
+                item.forceActiveFocus()
+                if (page === "rename" || page === "model")
+                    item.selectAll()
+                return true
+            }
+            for (const child of item.children)
+                if (find(child))
+                    return true
+            return false
         }
-        close()
+        find(body)
     }
-    anchors.centerIn: Overlay.overlay
-    width: 470
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(shell.width - 52, page === "history" ? 535 : page === "settings" ? 510 : 470)
     modal: true
     focus: true
-    padding: 23
-    Shortcut { sequence: "Escape"; enabled: dialog.visible; onActivated: dialog.close() }
-    Overlay.modal: Rectangle { color: "#510f1427" }
-    background: Rectangle { radius: 17; color: "white"; border.color: T.line }
+    padding: 20
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    onClosed: page = ""
+    Overlay.modal: Rectangle { color: "#3007070a" }
+    background: Rectangle { radius: 15; color: "white"; border.color: T.line }
     contentItem: ColumnLayout {
         spacing: 15
         RowLayout {
             Layout.fillWidth: true
-            LabelText { text: dialog.page; size: 18; strong: true; Layout.fillWidth: true }
-            ActionButton { glyph: "x"; tip: "关闭"; onClicked: dialog.close() }
+            LabelText { text: dialog.titles[dialog.page] || ""; strong: true; size: 17; Layout.fillWidth: true }
+            ActionButton { glyph: "x"; implicitHeight: 27; tip: qsTr("关闭"); onClicked: dialog.close() }
         }
-        ColumnLayout {
+        Loader {
+            id: body
             Layout.fillWidth: true
-            visible: dialog.session
-            spacing: 9
-            LabelText { text: "会话名称"; color: T.muted; size: 13 }
-            Field {
-                id: title; Layout.fillWidth: true
-                maximumLength: 96; Accessible.name: "会话名称"
-                onAccepted: if (text.trim()) dialog.save()
-            }
-            LabelText { text: dialog.desk.current.path; color: T.soft; size: 12; Layout.fillWidth: true; elide: Text.ElideMiddle }
-            ActionButton {
-                glyph: "sliders-horizontal"; text: "模型和权限设置"; tone: T.active
-                onClicked: dialog.openSettings()
+            active: !!dialog.page
+            sourceComponent: {
+                switch (dialog.page) {
+                case "history": return history
+                case "settings": return settings
+                case "workspace": return workspace
+                case "shortcuts": return shortcuts
+                case "worktree": case "commit": return git
+                case "model": case "rename": return edit
+                default: return confirmation
+                }
             }
         }
+    }
+    Component { id: history; HistoryPage { dialog: dialog } }
+    Component { id: settings; SettingsPage { dialog: dialog } }
+    Component { id: workspace; WorkspaceForm { dialog: dialog } }
+    Component { id: git; GitForm { dialog: dialog } }
+    Component {
+        id: edit
         ColumnLayout {
-            visible: dialog.config
-            Layout.fillWidth: true
+            id: form
+            readonly property bool model: dialog.page === "model"
+            function save() {
+                if (model)
+                    dialog.desk.configure(name.text, !!dialog.current.writable, dialog.current.effort || "")
+                else
+                    dialog.desk.rename(name.text)
+                dialog.close()
+            }
             spacing: 10
-            LabelText {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: dialog.desk.current.demo ? "演示项目使用预设回复。打开本地项目后，消息会交给已登录的 Codex CLI 处理。" : "当前项目   " + dialog.desk.current.path
-                color: T.muted; size: 13
-            }
-            LabelText { text: "Codex 可执行文件"; size: 13; strong: true; Layout.topMargin: 5 }
             Field {
-                id: path; objectName: "codexPath"
-                Layout.fillWidth: true; placeholderText: "留空时从 PATH 查找 codex"
-                Accessible.name: "Codex 可执行文件"
+                id: name
+                objectName: "name"
+                Layout.fillWidth: true
+                text: form.model ? dialog.current.model || "" : dialog.current.title
+                maximumLength: form.model ? 240 : 96
+                placeholderText: form.model ? qsTr("模型 ID，留空使用默认值") : qsTr("工作区名称")
+                onAccepted: if (form.model || text.trim()) form.save()
             }
-            ColumnLayout {
-                visible: !dialog.desk.current.demo; enabled: !dialog.desk.current.busy
-                spacing: 10
-                LabelText { text: "模型 ID"; size: 13; strong: true }
-                Field {
-                    id: modelId; Layout.fillWidth: true
-                    placeholderText: "留空时使用 Codex 的默认模型"
-                    Accessible.name: "模型 ID"
-                }
-                LabelText { text: "会话权限"; size: 13; strong: true }
-                RowLayout {
-                    Layout.fillWidth: true
-                    ActionButton {
-                        Layout.fillWidth: true
-                        text: "只读"; glyph: "lock"
-                        variant: dialog.writable ? "outline" : "tinted"
-                        onClicked: dialog.writable = false
-                    }
-                    ActionButton {
-                        Layout.fillWidth: true
-                        text: "项目可写"; glyph: "file-pen"
-                        variant: dialog.writable ? "tinted" : "outline"
-                        onClicked: dialog.writable = true
-                    }
-                }
-                LabelText {
-                    text: "Codex 在沙箱内操作，超出权限的请求需单独审批。"
-                    color: T.muted; size: 12
-                }
-            }
-        }
-        ColumnLayout {
-            visible: dialog.agents
-            Layout.fillWidth: true
-            spacing: 9
             LabelText {
-                text: dialog.desk.current.demo ? "在此演示项目中新建会话，不会启动外部进程。" : "在当前项目中新建 Codex 会话。Pi 和 ACP 暂仅支持演示。"
-                size: 13; color: T.muted; Layout.fillWidth: true; wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                color: T.muted
+                wrapMode: Text.Wrap
+                size: 13
+                text: form.model ? dialog.shell.demo ? qsTr("演示中只保留选项，不调用真实模型。")
+                     : qsTr("请使用 %1 支持的模型 ID。下一轮对话开始生效。").arg(dialog.current.agent) : dialog.current.path
             }
-            Repeater {
-                model: ["Codex", "Pi", "ACP"]
-                delegate: ActionButton {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 43
-                    text: modelData
-                    glyph: "bot"
-                    variant: "outline"
-                    enabled: dialog.desk.current.demo || modelData === "Codex"
-                    onClicked: { dialog.close(); dialog.desk.newSession(dialog.desk.current.project, modelData) }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                Item { Layout.fillWidth: true }
+                ActionButton { text: qsTr("取消"); onClicked: dialog.close() }
+                ActionButton {
+                    variant: "primary"
+                    objectName: "saveName"
+                    text: qsTr("保存")
+                    enabled: form.model || !!name.text.trim()
+                    implicitHeight: 34
+                    onClicked: form.save()
                 }
             }
         }
+    }
+    Component {
+        id: confirmation
         ColumnLayout {
-            visible: dialog.shortcuts
-            spacing: 14
+            id: confirm
+            readonly property bool quit: dialog.page === "quit"
+            spacing: 16
+            LabelText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                lineHeight: 1.35
+                color: T.body
+                text: confirm.quit ? qsTr("还有运行中的智能体或本地命令。退出时会停止这些任务，并保留已有消息。")
+                    : dialog.current.agent === "Pi"
+                    ? qsTr("Pi 将能使用本地工具和扩展。它可以执行命令、访问网络和修改项目外的文件，部分操作不会请求审批。Relay 不提供系统级沙箱。仅在信任该项目和程序时允许。")
+                    : qsTr("文件、命令和网络权限都由外部 ACP 程序管理。它可能直接操作项目外的文件，部分操作不会请求审批。仅在信任该项目和程序时允许。")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton { text: qsTr("取消"); onClicked: dialog.close() }
+                ActionButton {
+                    objectName: "confirm"
+                    variant: "primary"
+                    implicitHeight: 34
+                    text: confirm.quit ? qsTr("停止并退出") : qsTr("允许此会话")
+                    onClicked: {
+                        if (confirm.quit) {
+                            dialog.shell.finish()
+                        } else {
+                            dialog.desk.configure(dialog.current.model || "", true, dialog.current.effort || "")
+                        }
+                        dialog.close()
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: shortcuts
+        ColumnLayout {
+            spacing: 10
             Repeater {
-                model: [["新建会话", T.ctrl + " N"], ["打开本地项目", T.ctrl + " O"], ["搜索会话", T.ctrl + " K"],
-                        ["聚焦输入框", T.ctrl + " L"], ["切换侧栏", T.ctrl + " B"], ["切换文件变更", T.ctrl + " Shift D"],
-                        ["会话设置", T.ctrl + " ,"], ["发送消息", "Enter"], ["换行", "Shift Enter"], ["退出展开或停止生成", "Esc"]]
+                model: [
+                    [qsTr("新建工作区"), T.ctrl + "+N"], [qsTr("添加项目"), T.ctrl + "+O"],
+                    [qsTr("历史记录"), T.ctrl + "+K"], [qsTr("新建同类智能体标签"), T.ctrl + "+T"],
+                    [qsTr("切换智能体"), T.ctrl + "+Tab"], [qsTr("关闭标签"), T.ctrl + "+W"],
+                    [qsTr("切换侧栏"), T.ctrl + "+B"], [qsTr("切换文件面板"), T.ctrl + "+Shift+D"],
+                    [qsTr("聚焦输入框"), T.ctrl + "+L"], [qsTr("运行命令"), T.ctrl + "+`"],
+                    [qsTr("设置"), T.ctrl + "+,"], [qsTr("发送 / 换行"), "Enter / Shift+Enter"],
+                    [qsTr("关闭面板或停止生成"), "Esc"]
+                ]
                 delegate: RowLayout {
-                    id: shortcut
                     required property var modelData
                     Layout.fillWidth: true
-                    LabelText { text: shortcut.modelData[0]; color: T.body; Layout.fillWidth: true; size: 13 }
-                    LabelText { text: shortcut.modelData[1]; color: T.active; strong: true; size: 13 }
+                    LabelText { text: modelData[0]; size: 13; Layout.fillWidth: true }
+                    LabelText { text: modelData[1]; color: T.muted; size: 12; font.family: T.mono }
                 }
-            }
-        }
-        RowLayout {
-            visible: dialog.config || dialog.session
-            Layout.topMargin: 7
-            ActionButton {
-                visible: dialog.desk.current.demo && dialog.config
-                text: "打开本地项目"; glyph: "folder-open"; tone: T.active
-                onClicked: { dialog.save(); dialog.window.openFolder() }
-            }
-            Item { Layout.fillWidth: true }
-            ActionButton { text: "取消"; onClicked: dialog.close() }
-            ActionButton {
-                objectName: "saveSettings"
-                text: "保存"; variant: "primary"; implicitWidth: 78
-                enabled: !dialog.session || !!title.text.trim()
-                onClicked: dialog.save()
             }
         }
     }

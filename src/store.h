@@ -1,8 +1,9 @@
 #pragma once
-
+#include <QCoreApplication>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QVariant>
+#include <functional>
 
 struct Message {
     qint64 id = 0;
@@ -13,15 +14,36 @@ struct Message {
     qint64 time = 0;
 };
 
+// All identifiers are durable. Closing a tab and archiving a workspace never delete a message.
 class Store {
+    Q_DECLARE_TR_FUNCTIONS(Store)
 public:
     explicit Store(const QString &path);
     ~Store();
     Q_DISABLE_COPY_MOVE(Store)
 
-    QSqlQuery query(const QString &sql, const QVariantList &values = {}) const;
-    qint64 addProject(const QString &name, const QString &path, bool demo);
-    qint64 addSession(qint64 project, const QString &title, const QString &agent, qint64 time);
+    QVariantList projects() const;
+    QVariantList sessions(const QString &search = {}) const;
+    QVariantMap session(qint64 id) const;
+    qint64 initialSession(qint64 legacySelection) const;
+    qint64 openProject(const QString &path, const QString &name);
+    qint64 createWorkspace(qint64 project, const QString &agent, const QString &title = {},
+                           const QString &directory = {});
+    qint64 addTab(qint64 workspace, const QString &agent);
+    void select(qint64 session);
+    qint64 closeTab(qint64 session);
+    void rename(qint64 workspace, const QString &title);
+    void pin(qint64 workspace, bool pinned);
+    void setStatus(qint64 workspace, const QString &status);
+    void archive(qint64 workspace, bool archived);
+
+    void saveDraft(qint64 session, const QString &text);
+    void configure(qint64 session, const QString &model, const QString &effort, bool writable);
+    void setThread(qint64 session, const QString &thread);
+    void setPatch(qint64 session, const QString &patch);
+    void resolveExample(qint64 session);
+    Message beginTurn(qint64 session, const QString &prompt);
+    void endTurn(qint64 session, bool succeeded);
     Message addMessage(qint64 session, const QString &kind, const QString &body,
                        const QString &details = {}, const QString &state = {}, qint64 time = 0);
     void updateMessage(const Message &msg);
@@ -29,6 +51,15 @@ public:
     static QString demoPatch();
 
 private:
+    QSqlQuery query(const QString &sql, const QVariantList &values = {}) const;
+    QVariantList rows(const QString &sql, const QVariantList &values = {}) const;
+    void transaction(const std::function<void()> &operation);
+    void migrate();
+    qint64 addProject(const QString &name, const QString &path, bool demo);
+    qint64 insertWorkspace(qint64 project, const QString &title, const QString &agent,
+                           const QString &directory, qint64 time);
+    qint64 insertTab(qint64 workspace, const QString &agent, qint64 time);
     void examples();
+    void close();
     QSqlDatabase db;
 };

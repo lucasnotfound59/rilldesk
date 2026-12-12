@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Relay VERSION 0.1.0 LANGUAGES CXX)
+project(Relay VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,7 @@ if(MSVC)
     add_compile_options(/utf-8 /permissive- /Zc:__cplusplus)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent LinguistTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
 add_library(relay_text STATIC
@@ -48,12 +48,23 @@ endif()
 add_library(relay_core STATIC
     src/agent.h src/demo.h src/demo.cpp
     src/codex.cpp src/codex.h
-    src/store.cpp src/store.h
+    src/agentregistry.h src/agentregistry.cpp
+    src/stdioagent.h src/stdioagent.cpp
+    src/jsonrpcagent.h src/jsonrpcagent.cpp
+    src/pi.h src/pi.cpp
+    src/acp.h src/acp.cpp
+    src/store.cpp src/store.h src/examples.cpp
+    src/language.cpp src/language.h
+    src/conversations.cpp src/conversations.h
+    src/profiles.cpp src/profiles.h
+    src/command.cpp src/command.h
+    src/repository.h src/repository.cpp
+    src/filetree.cpp src/filetree.h
     src/messages.cpp src/messages.h
     src/workbench.cpp src/workbench.h
 )
 target_include_directories(relay_core PUBLIC src)
-target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui relay_text)
+target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui Qt6::Concurrent relay_text)
 
 qt_add_executable(relay WIN32 MACOSX_BUNDLE src/main.cpp)
 set_target_properties(relay PROPERTIES
@@ -73,6 +84,13 @@ file(GLOB font_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS as
 add_library(relay_ui OBJECT)
 target_link_libraries(relay_ui PUBLIC Qt6::Quick Qt6::QuickControls2)
 target_link_libraries(relay PRIVATE relay_ui)
+qt_add_translations(TARGETS relay_ui
+    TS_FILES i18n/relay_en.ts
+    SOURCE_TARGETS relay_core relay_ui relay
+    SOURCES ${ui_files}
+    LUPDATE_OPTIONS -locations none -no-obsolete -source-language zh_CN
+    RESOURCE_PREFIX "/i18n"
+)
 qt_add_resources(relay_ui fonts PREFIX "/" FILES ${font_files})
 qt_add_resources(relay_ui ui PREFIX "/" FILES ${ui_files} qml/qmldir)
 include(GNUInstallDirs)
@@ -85,17 +103,3 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(tests)
 endif()
-
-find_package(Qt6 REQUIRED COMPONENTS Concurrent)
-target_sources(relay_core PRIVATE src/repository.h src/repository.cpp)
-target_link_libraries(relay_core PRIVATE Qt6::Concurrent)
-
-target_sources(relay_core PRIVATE
-    src/agentregistry.h src/agentregistry.cpp
-    src/stdioagent.h src/stdioagent.cpp
-    src/jsonrpcagent.h src/jsonrpcagent.cpp
-    src/pi.h src/pi.cpp
-    src/acp.h src/acp.cpp
-)
-
-target_sources(relay_core PRIVATE src/filetree.cpp src/filetree.h)

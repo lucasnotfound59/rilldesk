@@ -1,159 +1,288 @@
 #include "workbench.h"
-#include "codex.h"
 #include "demo.h"
 #include "review.h"
-
+#include "transcript.h"
 #include <QClipboard>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QGuiApplication>
-#include <QRegularExpression>
-#include <QTextDocument>
 
-static qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
+Workbench::Workbench(const QString &database, QObject *parent)
+    : QObject(parent), store(database), conversations(store), agents(database != ":memory:") {
+    draftTimer.setSingleShot(true);
+    connect(&draftTimer, &QTimer::timeout, this, &Workbench::persistDraft);
+    connect(&dateTimer, &QTimer::timeout, this, &Workbench::refreshNavigation);
+    dateTimer.start(60000);
+    connect(&repo, &Repository::notice, this, &Workbench::notice);
+    connect(&repo, &Repository::worktreeCreated, this, &Workbench::worktreeCreated);
+    connect(&conversations, &Conversations::changed, this, &Workbench::refresh);
+    connect(&conversations, &Conversations::patchChanged, this, [this](qint64 id, const QString &patch) {
+        if (id == active) {
+            files = Review::files(patch);
+            emit changesChanged();
+        }
+    });
+    connect(&conversations, &Conversations::finished, this, [this](qint64 id) {
+        if (!directory().isEmpty() && store.session(id).value("path") == directory())
+            repo.refresh();
+    });
+    const auto previous = database == ":memory:" ? 0 : QSettings().value("active").toLongLong();
+    auto first = store.initialSession(previous);
+    if (!first)
+        first = store.createWorkspace(store.projects().value(0).toMap().value("id").toLongLong(), "Codex");
+    select(first);
+}
 
-static QString relativeTime(qint64 stamp) {
-    const auto minutes = (now() - stamp) / 60000;
+Workbench::~Workbench() { persistDraft(); }
+
+QString Workbench::relativeTime(qint64 stamp) const {
+    const auto minutes = (QDateTime::currentMSecsSinceEpoch() - stamp) / 60000;
     if (minutes < 1)
-        return "刚刚";
+        return tr("刚刚");
     if (minutes < 60)
-        return QString::number(minutes) + " 分钟";
+        return tr("%1 分钟").arg(minutes);
     if (minutes < 1440)
-        return QString::number(minutes / 60) + " 小时";
+        return tr("%1 小时").arg(minutes / 60);
     if (minutes < 2880)
-        return "昨天";
+        return tr("昨天");
     return QDateTime::fromMSecsSinceEpoch(stamp).toString("MM/dd");
 }
 
-Workbench::Workbench(const QString &database, QObject *parent)
-    : QObject(parent), store(database), timeline(store), ephemeral(database == ":memory:") {
-    draftTimer.setSingleShot(true);
-    connect(&draftTimer, &QTimer::timeout, this, &Workbench::persistDraft);
-    updateTimer.setSingleShot(true);
-    connect(&updateTimer, &QTimer::timeout, this, &Workbench::flush);
-    connect(&dateTimer, &QTimer::timeout, this, &Workbench::projectsChanged);
-    dateTimer.start(60000);
-    if (!ephemeral)
-        select(settings.value("active").toLongLong());
-    if (!active) {
-        auto first = store.query("SELECT id FROM sessions ORDER BY updated DESC, id LIMIT 1");
-        if (first.next())
-            select(first.value(0).toLongLong());
-    }
-}
-
-Workbench::~Workbench() {
-    if (draftTimer.isActive())
-        persistDraft();
-    flush();
-    for (auto &run : runs) {
-        run.adapter->disconnect(this);
-        delete run.adapter;
-    }
-}
-
-QString Workbench::executable() const {
-    return ephemeral ? demoExecutable : settings.value("codexPath").toString();
-}
-
-void Workbench::setExecutable(const QString &program) {
-    const auto path = QDir::fromNativeSeparators(program.trimmed());
-    if (ephemeral)
-        demoExecutable = path;
-    else
-        settings.setValue("codexPath", path);
-    emit executableChanged();
-}
-
-QVariantList Workbench::projects() const {
-    QVariantList list;
-    auto projects = store.query("SELECT id,name,path,demo FROM projects ORDER BY demo, id");
-    while (projects.next()) {
-        const auto project = projects.value(0);
-        QVariantList sessions;
-        auto q = store.query("SELECT id,title,agent,updated,examplePending FROM sessions "
-                             "WHERE project=? ORDER BY updated DESC,id DESC", {project});
-        while (q.next()) {
-            const qint64 id = q.value(0).toLongLong();
-            const auto it = runs.constFind(id);
-            const bool waiting = q.value(4).toBool() || (it != runs.cend() && !it->approval.isEmpty());
-            sessions << QVariantMap{{"id", id}, {"title", q.value(1)}, {"agent", q.value(2)},
-                                    {"updated", relativeTime(q.value(3).toLongLong())},
-                                    {"busy", it != runs.cend()}, {"waiting", waiting}};
-        }
-        list << QVariantMap{{"id", project}, {"name", projects.value(1)}, {"path", projects.value(2)},
-                            {"demo", projects.value(3).toBool()}, {"sessions", sessions}};
-    }
-    return list;
+QVariantMap Workbench::describe(QVariantMap row) const {
+    const auto id = row.value("id").toLongLong();
+    const auto approval = row.value("examplePending").toBool() ? Demo::testRequest() : conversations.approval(id);
+    row["waiting"] = !approval.isEmpty();
+    row["approval"] = approval;
+    row["busy"] = conversations.busy(id);
+    row["stopping"] = conversations.stopping(id);
+    row["updated"] = relativeTime(row.value("updated").toLongLong());
+    if (row.value("title").toString().isEmpty())
+        row["title"] = tr("新工作区");
+    return row;
 }
 
 QVariantMap Workbench::current() const {
-    auto q = store.query("SELECT s.title,s.agent,p.id,p.name,p.path,p.demo,s.model,s.writable,s.examplePending"
-                         " FROM sessions s JOIN projects p ON p.id=s.project WHERE s.id=?", {active});
-    if (!q.next())
-        return {};
-    const auto it = runs.constFind(active);
-    const bool busy = it != runs.cend();
-    const auto approval = q.value(8).toBool() ? Demo::testRequest() : busy ? it->approval : QVariantMap{};
-    return {{"id", active}, {"title", q.value(0)}, {"agent", q.value(1)}, {"project", q.value(2)},
-            {"name", q.value(3)}, {"path", q.value(4)}, {"demo", q.value(5).toBool()},
-            {"draft", draft}, {"model", q.value(6).toString()}, {"writable", q.value(7).toBool()},
-            {"busy", busy}, {"stopping", busy && it->stopping}, {"approval", approval},
-            {"waiting", !approval.isEmpty()}};
+    auto result = describe(record);
+    result["draft"] = draft;
+    return result;
+}
+
+QString Workbench::directory() const {
+    return record.value("demo").toBool() ? QString() : record.value("path").toString();
+}
+
+bool Workbench::anyRunning() const {
+    if (conversations.anyRunning())
+        return true;
+    for (const auto command : commands)
+        if (command->busy())
+            return true;
+    return false;
+}
+
+void Workbench::stopAll() {
+    conversations.stopAll();
+    for (auto *job : std::as_const(commands))
+        job->stop();
+}
+
+void Workbench::refreshNavigation() {
+    projectList = store.projects();
+    tabList.clear();
+    workspaceList.clear();
+    QHash<qint64, int> positions;
+    const auto sessions = store.sessions();
+    for (const auto &row : sessions) {
+        const auto session = describe(row.toMap());
+        if (session.value("closed").toBool() || session.value("archived").toBool())
+            continue;
+        const auto wid = session.value("workspace").toLongLong();
+        if (wid == workspace)
+            tabList.append(session);
+        if (!positions.contains(wid)) {
+            positions.insert(wid, workspaceList.size());
+            auto entry = session;
+            entry["busy"] = commands.contains(wid) && commands[wid]->busy();
+            entry["waiting"] = false;
+            entry["count"] = 0;
+            entry["target"] = session.value("selected");
+            workspaceList.append(entry);
+        }
+        auto &item = workspaceList[positions.value(wid)];
+        auto entry = item.toMap();
+        entry["busy"] = entry.value("busy").toBool() || session.value("busy").toBool();
+        entry["count"] = entry.value("count").toInt() + 1;
+        if (session.value("waiting").toBool()) {
+            entry["waiting"] = true;
+            entry["target"] = session.value("id");
+        }
+        item = entry;
+    }
+    std::sort(tabList.begin(), tabList.end(), [](const auto &a, const auto &b) {
+        return a.toMap().value("id").toLongLong() < b.toMap().value("id").toLongLong();
+    });
+    emit navigationChanged();
+}
+
+QVariantList Workbench::history(const QString &term) const {
+    QVariantList result;
+    for (const auto &row : store.sessions(term.trimmed()))
+        result.append(describe(row.toMap()));
+    return result;
+}
+
+void Workbench::refresh(qint64 session) {
+    if (session == active) {
+        record = store.session(active);
+        record.remove("patch");
+        emit currentChanged();
+    }
+    refreshNavigation();
+}
+
+void Workbench::retranslate() {
+    refresh(active);
+    if (record.value("demo").toBool())
+        conversations.select(active);
 }
 
 void Workbench::select(qint64 session) {
-    if (draftTimer.isActive())
-        persistDraft();
-    auto q = store.query("SELECT patch,draft FROM sessions WHERE id=?", {session});
-    if (!q.next())
+    if (!session)
         return;
-    flush();
+    persistDraft();
+    auto snapshot = store.session(session);
+    if (snapshot.isEmpty())
+        return;
+    store.select(session);
     active = session;
-    draft = q.value(1).toString();
-    if (!ephemeral)
-        settings.setValue("active", active);
-    files = Review::files(q.value(0).toString());
+    const auto previous = workspace;
+    workspace = snapshot.value("workspace").toLongLong();
+    files = Review::files(snapshot.take("patch").toString());
+    record = std::move(snapshot);
+    record["selected"] = session;
+    record["archived"] = record["closed"] = false;
+    draft = record.value("draft").toString();
+    if (!commands.contains(workspace)) {
+        auto *job = new Command(directory(), this);
+        commands[workspace] = job;
+        connect(job, &Command::changed, this, &Workbench::refreshNavigation);
+        connect(job, &Command::finished, this, [this, path = directory()] {
+            if (!path.isEmpty() && directory() == path)
+                repo.refresh();
+        });
+    }
+    if (previous != workspace) {
+        if (repo.directory() != directory())
+            repo.open(directory());
+        else {
+            repo.inspect({}, {});
+            if (!directory().isEmpty())
+                repo.refresh();
+        }
+    }
     emit currentChanged();
+    refreshNavigation();
     emit changesChanged();
-    timeline.select(active);
+    conversations.select(session);
     emit selected();
 }
 
-void Workbench::newSession(qint64 project, const QString &agent) {
-    auto q = store.query("SELECT demo FROM projects WHERE id=?", {project});
-    if (!q.next())
+void Workbench::newWorkspace(qint64 project, const QString &agent, const QString &title, bool reuseDirectory) {
+    if (!Profiles::supports(agent))
         return;
-    const auto name = q.value(0).toBool() && (agent == "Pi" || agent == "ACP") ? agent : QStringLiteral("Codex");
-    select(store.addSession(project, "新会话", name, now()));
-    emit projectsChanged();
+    const auto folder = reuseDirectory && project == record.value("project").toLongLong()
+        ? record.value("directory").toString() : QString();
+    select(store.createWorkspace(project, agent, title.simplified().left(96), folder));
+}
+
+void Workbench::addTab(const QString &agent) {
+    if (Profiles::supports(agent))
+        select(store.addTab(workspace, agent));
+}
+
+void Workbench::closeTab(qint64 session) {
+    if (conversations.busy(session) || store.session(session).value("examplePending").toBool()) {
+        emit notice(tr("请先结束这个会话的任务或处理审批。"));
+        return;
+    }
+    const auto replacement = store.closeTab(session);
+    if (!replacement)
+        emit notice(tr("每个工作区至少要保留一个智能体标签。"));
+    else if (session == active)
+        select(replacement);
+    else
+        refreshNavigation();
 }
 
 void Workbench::openProject(const QUrl &folder) {
     const QFileInfo info(folder.toLocalFile());
-    if (!folder.isLocalFile() || !info.isDir()) {
-        emit notice("请选择一个可用的本地文件夹");
+    if (!folder.isLocalFile() || !info.isDir() || !info.isReadable()) {
+        emit notice(tr("请选择一个可用的本地文件夹。"));
         return;
     }
-    const QString path = info.canonicalFilePath();
-    auto exists = store.query("SELECT id FROM projects WHERE path=?", {path});
-    if (exists.next()) {
-        auto q = store.query("SELECT id FROM sessions WHERE project=? ORDER BY updated DESC,id DESC LIMIT 1",
-                             {exists.value(0)});
-        if (q.next()) {
-            select(q.value(0).toLongLong());
+    const auto path = info.canonicalFilePath();
+    select(store.openProject(path, info.fileName().isEmpty() ? path : info.fileName()));
+}
+
+void Workbench::worktreeCreated(const QString &path, const QString &source) {
+    const auto sessions = store.sessions();
+    for (const auto &item : sessions) {
+        const auto row = item.toMap();
+        if (row.value("path").toString() == source) {
+            const auto tab = store.createWorkspace(row.value("project").toLongLong(), "Codex", QFileInfo(path).fileName(), path);
+            if (source == directory())
+                select(tab);
+            else {
+                refreshNavigation();
+                emit notice(tr("已添加工作树 %1").arg(QDir::toNativeSeparators(path)));
+            }
             return;
         }
     }
-    const QString label = info.fileName().isEmpty() ? path : info.fileName();
-    newSession(store.addProject(label, path, false), "Codex");
+    emit notice(tr("工作树已创建在 %1").arg(QDir::toNativeSeparators(path)));
+}
+
+void Workbench::showFolder() {
+    if (directory().isEmpty() || !QDir(directory()).exists() ||
+        !QDesktopServices::openUrl(QUrl::fromLocalFile(directory())))
+        emit notice(tr("无法打开项目文件夹。"));
 }
 
 void Workbench::rename(const QString &title) {
     if (title.simplified().isEmpty())
         return;
-    store.query("UPDATE sessions SET title=? WHERE id=?", {title.simplified().left(96), active});
+    store.rename(workspace, title.simplified().left(96));
     refresh(active);
+}
+
+void Workbench::pin(bool pinned) {
+    store.pin(workspace, pinned);
+    refresh(active);
+}
+
+void Workbench::markDone(bool done) {
+    store.setStatus(workspace, done ? "done" : "open");
+    refresh(active);
+}
+
+void Workbench::archive() {
+    for (const auto &tab : tabList) {
+        const auto data = tab.toMap();
+        if (data.value("busy").toBool() || data.value("waiting").toBool() || command()->busy()) {
+            emit notice(tr("工作区里还有任务或待处理的审批。"));
+            return;
+        }
+    }
+    persistDraft();
+    store.archive(workspace, true);
+    const auto old = workspace;
+    auto next = store.initialSession(0);
+    if (!next)
+        next = store.createWorkspace(record.value("project").toLongLong(), "Codex");
+    select(next);
+    commands.take(old)->deleteLater();
+    emit notice(tr("工作区已归档，可从历史记录重新打开。"));
 }
 
 void Workbench::saveDraft(const QString &text) {
@@ -164,186 +293,52 @@ void Workbench::saveDraft(const QString &text) {
 }
 
 void Workbench::persistDraft() {
-    draftTimer.stop();
-    store.query("UPDATE sessions SET draft=? WHERE id=?", {draft, active});
-}
-
-void Workbench::configure(const QString &model, bool writable) {
-    if (runs.contains(active))
-        return;
-    store.query("UPDATE sessions SET model=?,writable=? WHERE id=?", {model.trimmed(), writable, active});
-    emit currentChanged();
-}
-
-void Workbench::refresh(qint64 session) {
-    if (session == active)
-        emit currentChanged();
-    emit projectsChanged();
-}
-
-Message Workbench::append(qint64 session, const QString &kind, const QString &body,
-                          const QString &details, const QString &state) {
-    const auto msg = store.addMessage(session, kind, body, details, state);
-    if (session == active)
-        timeline.append(msg);
-    return msg;
-}
-
-void Workbench::flush() {
-    for (auto it = runs.begin(); it != runs.end(); ++it) {
-        for (const auto &key : std::as_const(it->dirty)) {
-            const auto &msg = it->items[key];
-            store.updateMessage(msg);
-            if (active == it.key())
-                timeline.change(msg);
-        }
-        it->dirty.clear();
+    if (draftTimer.isActive()) {
+        draftTimer.stop();
+        store.saveDraft(active, draft);
     }
 }
 
-Agent *Workbench::begin(qint64 session, bool demo, const QString &agentName) {
-    Agent *adapter = demo ? static_cast<Agent *>(new Demo(agentName, this)) : new Codex(executable(), this);
-    runs[session].adapter = adapter;
-    connect(adapter, &Agent::threadReady, this, [this, session](const QString &id) {
-        store.query("UPDATE sessions SET thread=? WHERE id=?", {id, session});
-    });
-    connect(adapter, &Agent::assistant, this, [this, session](const QString &id, const QString &text, bool done) {
-        auto &run = runs[session];
-        const auto key = "message/" + id;
-        if (!run.items.contains(key)) {
-            if (text.isEmpty())
-                return;
-            run.items[key] = append(session, "assistant", text, {}, done ? "completed" : "running");
-        } else {
-            auto &msg = run.items[key];
-            if (!done)
-                msg.body += text;
-            else if (!text.isEmpty())
-                msg.body = text;
-            if (done)
-                msg.state = "completed";
-            run.dirty.insert(key);
-            if (!updateTimer.isActive())
-                updateTimer.start(50);
-        }
-    });
-    connect(adapter, &Agent::activity, this, [this, session](const QString &id, const QString &kind,
-            const QString &label, const QString &details, const QString &state) {
-        auto &run = runs[session];
-        if (!run.items.contains(id) || id.isEmpty()) {
-            run.items[id] = append(session, kind, label, details, state);
-        } else {
-            auto &item = run.items[id];
-            item.body = label;
-            item.details = details;
-            item.state = state;
-            run.dirty.insert(id);
-            flush();
-        }
-    });
-    connect(adapter, &Agent::diff, this, [this, session](const QString &patch) {
-        store.query("UPDATE sessions SET patch=? WHERE id=?", {patch, session});
-        if (session == active) {
-            files = Review::files(patch);
-            emit changesChanged();
-        }
-    });
-    connect(adapter, &Agent::approval, this, [this, session](const QVariantMap &approval) {
-        runs[session].approval = approval;
-        refresh(session);
-    });
-    connect(adapter, &Agent::finished, this, [this, session](const QString &error, bool stopped) {
-        complete(session, error, stopped);
-    });
-    refresh(session);
-    return adapter;
+void Workbench::configure(const QString &model, bool writable, const QString &effort) {
+    if (conversations.busy(active))
+        return;
+    store.configure(active, model.trimmed(), record.value("agent") == "ACP" ? QString() : effort, writable);
+    refresh(active);
 }
 
 bool Workbench::send(const QString &text) {
     const auto prompt = text.trimmed();
     const auto info = current();
-    if (prompt.isEmpty() || runs.contains(active) || info.value("waiting").toBool())
+    if (prompt.isEmpty() || !active || conversations.busy(active) || info.value("waiting").toBool())
         return false;
-    auto q = store.query("SELECT thread FROM sessions WHERE id=?", {active});
-    if (!q.next())
+    const auto name = info.value("agent").toString();
+    const bool demo = info.value("demo").toBool();
+    const bool writable = info.value("writable").toBool();
+    if (!demo && !QDir(directory()).exists()) {
+        emit notice(tr("项目文件夹不存在。请检查路径或重新添加项目。"));
         return false;
-    const Turn turn{info.value("path").toString(), q.value(0).toString(), prompt,
-                    info.value("model").toString(), info.value("writable").toBool()};
-    if (timeline.rowCount() == 0 && info.value("title") == "新会话")
-        rename(prompt.simplified().left(24));
+    }
+    if (!demo && name == "ACP" && !writable) {
+        emit notice(tr("请在权限菜单中确认将权限交给 ACP 程序管理。"));
+        return false;
+    }
+    const Turn turn{info.value("path").toString(), info.value("thread").toString(), prompt,
+                    info.value("model").toString(), writable, info.value("effort").toString()};
     draftTimer.stop();
     draft.clear();
-    store.query("UPDATE sessions SET updated=?,draft=NULL WHERE id=?", {now(), active});
-    append(active, "user", prompt);
-    auto *agent = begin(active, info.value("demo").toBool(), info.value("agent").toString());
-    agent->start(turn);
+    conversations.start(demo ? new Demo(name) : agents.create(name), turn);
     return true;
-}
-
-void Workbench::complete(qint64 session, const QString &error, bool stopped) {
-    auto &run = runs[session];
-    for (auto it = run.items.begin(); it != run.items.end(); ++it) {
-        if (it->state == "running") {
-            it->state = stopped ? "interrupted" : error.isEmpty() ? "completed" : "failed";
-            run.dirty.insert(it.key());
-        }
-    }
-    flush();
-    runs.take(session).adapter->deleteLater();
-    if (!error.isEmpty())
-        append(session, "error", error);
-    else if (stopped)
-        append(session, "info", "已停止生成");
-    store.query("UPDATE sessions SET updated=? WHERE id=?", {now(), session});
-    refresh(session);
-}
-
-void Workbench::stop() {
-    if (!runs.contains(active) || runs[active].stopping)
-        return;
-    runs[active].stopping = true;
-    emit currentChanged();
-    runs[active].adapter->interrupt();
-}
-
-void Workbench::decide(bool accepted) {
-    const auto info = current();
-    if (!info.value("waiting").toBool() || info.value("stopping").toBool())
-        return;
-    const auto approval = info.value("approval").toMap();
-    if (accepted && !approval.value("canAccept", true).toBool())
-        return;
-    const auto detail = approval.value("detail").toString();
-    append(active, "approval", accepted ? "已允许本次请求" : "已拒绝请求", detail,
-           accepted ? "completed" : "declined");
-    if (!runs.contains(active)) {
-        if (!info.value("demo").toBool())
-            return;
-        store.query("UPDATE sessions SET examplePending=0 WHERE id=?", {active});
-        begin(active, true, info.value("agent").toString());
-    }
-    runs[active].adapter->decide(accepted);
 }
 
 void Workbench::copy(const QString &text) {
     QGuiApplication::clipboard()->setText(text);
-    emit notice("已复制到剪贴板");
+    emit notice(tr("已复制到剪贴板"));
 }
 
-QString Workbench::highlight(const QString &line) const {
-    return Review::highlight(line);
+QString Workbench::highlight(const QString &line, const QString &path) const {
+    return Review::highlight(line, path);
 }
 
 QString Workbench::markdown(const QString &text) const {
-    QTextDocument doc;
-    QFont base("Inter");
-    base.setPixelSize(15);
-    doc.setDefaultFont(base);
-    doc.setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
-    // Keep model-provided image URLs from being loaded by the view.
-    auto html = doc.toHtml();
-    static const QRegularExpression image("<img\\s[^>]*>");
-    html.remove(image);
-    html.replace("<p style=\"", "<p style=\"line-height:135%; ");
-    return html;
+    return Transcript::markdown(text);
 }

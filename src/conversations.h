@@ -1,0 +1,50 @@
+#pragma once
+
+#include "agent.h"
+#include "messages.h"
+#include <QTimer>
+
+// Owns all live turns. Only the foreground conversation has a message model.
+class Conversations final : public QObject {
+    Q_OBJECT
+public:
+    explicit Conversations(Store &store);
+    ~Conversations() override;
+
+    Messages *messages() { return &timeline; }
+    void select(qint64 session);
+    bool busy(qint64 id) const { return runs.contains(id); }
+    bool stopping(qint64 id) const { return runs.value(id).stopping; }
+    bool anyRunning() const { return !runs.isEmpty(); }
+    QVariantMap approval(qint64 id) const;
+    void start(Agent *adapter, const Turn &turn);
+    void decide(bool accepted);
+    void stop();
+    void stopAll();
+
+signals:
+    void changed(qint64 session);
+    void patchChanged(qint64 session, const QString &patch);
+    void finished(qint64 session);
+
+private:
+    struct Run {
+        Agent *adapter = nullptr;
+        QVariantMap approval;
+        QHash<QString, Message> items;
+        QSet<QString> dirty;
+        bool stopping = false;
+    };
+    void attach(Agent *adapter);
+    void append(qint64 session, const Message &message);
+    void update(qint64 session, const QString &id, const QString &kind, const QString &body,
+                const QString &details, const QString &state, bool delta = false);
+    void flush();
+    void complete(qint64 session, const QString &error, bool stopped);
+
+    Store &store;
+    Messages timeline;
+    QHash<qint64, Run> runs;
+    qint64 active = 0;
+    QTimer updateTimer;
+};

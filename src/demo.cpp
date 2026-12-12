@@ -2,10 +2,10 @@
 #include "store.h"
 
 Demo::Demo(QString agent, QObject *parent) : Agent(parent), name(std::move(agent)) {
-    timer.setInterval(48);
+    timer.setInterval(35);
     connect(&timer, &QTimer::timeout, this, [this] {
-        emit assistant("reply", answer.mid(offset, 2), false);
-        offset += 2;
+        emit assistant("reply", answer.mid(offset, 3), false);
+        offset += 3;
         if (offset >= answer.size()) {
             timer.stop();
             emit assistant("reply", answer, true);
@@ -15,18 +15,19 @@ Demo::Demo(QString agent, QObject *parent) : Agent(parent), name(std::move(agent
 }
 
 QVariantMap Demo::testRequest() {
-    return {{"title", "请求运行命令"}, {"detail", "pnpm vitest run src/hooks/useSearch.test.ts"},
-            {"reason", "验证防抖和请求取消是否符合预期。"}};
+    return {{"title", tr("请求运行命令")}, {"detail", "pnpm vitest run src/hooks/useSearch.test.ts"},
+            {"reason", tr("验证防抖和请求取消是否符合预期。")}};
 }
 
 void Demo::start(const Turn &turn) {
     if (turn.prompt.contains("测试") || turn.prompt.contains("test", Qt::CaseInsensitive)) {
         emit approval(testRequest());
-    } else if (turn.prompt.contains("代码") || turn.prompt.contains("防抖")) {
+    } else if (turn.prompt.contains("代码") || turn.prompt.contains("防抖") ||
+               turn.prompt.contains("code", Qt::CaseInsensitive) || turn.prompt.contains("diff", Qt::CaseInsensitive)) {
         emit diff(Store::demoPatch());
-        stream("示例中，防抖计时器和请求都在清理函数里取消。\n\n```ts\nreturn () => {\n  clearTimeout(timer);\n  ctrl.abort();\n};\n```\n\n你可以在「文件变更」里逐行查看修改。");
+        stream(tr("防抖计时器和请求都在清理函数里取消。\n\n```ts\nreturn () => {\n  clearTimeout(timer);\n  ctrl.abort();\n};\n```\n\n点击右侧「变更」里的文件可以逐行查看修改。"));
     } else {
-        stream(QStringLiteral("我是 **%1**，当前为离线演示。发送「查看代码」可以浏览示例变更，发送「运行测试」可以体验命令审批。\n\n要处理真实任务，请打开本地项目并使用已登录的 Codex CLI。").arg(name));
+        stream(tr("这是 **%1** 的离线演示。发送「查看代码」可以浏览示例变更，发送「运行测试」可以体验命令审批。\n\n要处理真实任务，请添加本地项目并在设置中检查智能体。").arg(name));
     }
 }
 
@@ -38,11 +39,11 @@ void Demo::stream(const QString &text) {
 void Demo::decide(bool accept) {
     emit approval({});
     if (accept) {
-        emit activity("tests", "terminal", "运行了单元测试", testRequest()["detail"].toString()
-                      + "\n\n✓ debounces rapid input\n✓ aborts on unmount\n\n2 passed · 0 failed  (演示)", "completed");
-        stream("两项示例测试均已通过。连续输入只会发出一次请求，组件卸载后会取消未完成的请求。");
+        emit activity("tests", "terminal", testRequest()["detail"].toString(),
+                      "✓ debounces rapid input\n✓ aborts on unmount\n\n2 passed · 0 failed", "completed");
+        stream(tr("两项示例测试均已通过。连续输入只会发出一次请求，组件卸载后会取消未完成的请求。"));
     } else {
-        stream("已跳过测试。你仍可以查看文件变更，或发送「运行测试」重新发起审批。");
+        stream(tr("已跳过测试。你仍可以查看文件变更，或发送「运行测试」重新发起审批。"));
     }
 }
 

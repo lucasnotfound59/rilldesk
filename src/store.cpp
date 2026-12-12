@@ -1,31 +1,40 @@
 #include "store.h"
 #include <QDateTime>
 #include <QSqlError>
+#include <QSqlRecord>
 #include <QUuid>
 #include <stdexcept>
+
+namespace {
+qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
+
+const QString sessionColumns =
+    "SELECT s.id, s.project, s.workspace, s.agent, s.updated, s.examplePending, s.closed,"
+    " w.title, w.sampleTitle, w.status, w.pinned, w.archived, w.selected, w.directory,"
+    " p.demo, p.name, COALESCE(NULLIF(w.directory, ''), p.path) AS path ";
+const QString sessionTables =
+    " FROM sessions s JOIN workspaces w ON w.id=s.workspace JOIN projects p ON p.id=w.project ";
+}
 
 Store::Store(const QString &path) {
     db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
     db.setDatabaseName(path);
-    if (!db.open())
-        throw std::runtime_error(db.lastError().text().toStdString());
-
-    query("PRAGMA foreign_keys = ON");
-    query("PRAGMA busy_timeout = 3000");
-    query("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT, path TEXT UNIQUE, demo INTEGER)");
-    query("CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, project INTEGER REFERENCES projects(id),"
-          " title TEXT, agent TEXT, updated INTEGER, thread TEXT, patch TEXT, draft TEXT, model TEXT,"
-          " writable INTEGER DEFAULT 0, examplePending INTEGER DEFAULT 0)");
-    query("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, session INTEGER REFERENCES sessions(id),"
-          " kind TEXT, body TEXT, details TEXT, state TEXT, time INTEGER)");
-    query("CREATE INDEX IF NOT EXISTS timeline ON messages(session, id)");
-    query("UPDATE messages SET state = 'interrupted' WHERE state = 'running'");
-    if (!query("SELECT 1 FROM projects LIMIT 1").next())
-        examples();
+    try {
+        if (!db.open())
+            throw std::runtime_error(db.lastError().text().toStdString());
+        query("PRAGMA foreign_keys = ON");
+        query("PRAGMA busy_timeout = 3000");
+        transaction([this] { migrate(); });
+    } catch (...) {
+        close();
+        throw;
+    }
 }
 
-Store::~Store() {
-    const QString connection = db.connectionName();
+Store::~Store() { close(); }
+
+void Store::close() {
+    const auto connection = db.connectionName();
     db.close();
     db = {};
     QSqlDatabase::removeDatabase(connection);
@@ -42,16 +51,222 @@ QSqlQuery Store::query(const QString &sql, const QVariantList &values) const {
     return q;
 }
 
+QVariantList Store::rows(const QString &sql, const QVariantList &values) const {
+    auto q = query(sql, values);
+    const auto columns = q.record();
+    QVariantList result;
+    while (q.next()) {
+        QVariantMap row;
+        for (int i = 0; i < columns.count(); ++i)
+            row.insert(columns.fieldName(i), q.value(i));
+        if (row.value("sampleTitle").toBool())
+            row["title"] = tr(row.value("title").toString().toUtf8().constData());
+        result.append(row);
+    }
+    return result;
+}
+
+void Store::transaction(const std::function<void()> &operation) {
+    query("BEGIN IMMEDIATE");
+    try {
+        operation();
+        query("COMMIT");
+    } catch (...) {
+        db.rollback();
+        throw;
+    }
+}
+
+void Store::migrate() {
+    auto version = query("PRAGMA user_version");
+    version.next();
+    const int schema = version.value(0).toInt();
+    version.finish();
+    if (schema > 1)
+        throw std::runtime_error(tr("此工作区需要更新版本的 Relay。").toStdString());
+    if (schema == 0) {
+        // v0.1 shipped these three tables without a schema version.
+        query("CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT, path TEXT UNIQUE, demo INTEGER)");
+        query("CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, project INTEGER REFERENCES projects(id),"
+              " title TEXT, agent TEXT, updated INTEGER, thread TEXT, patch TEXT, draft TEXT, model TEXT,"
+              " writable INTEGER DEFAULT 0, examplePending INTEGER DEFAULT 0)");
+        query("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, session INTEGER REFERENCES sessions(id),"
+              " kind TEXT, body TEXT, details TEXT, state TEXT, time INTEGER)");
+        query("CREATE INDEX IF NOT EXISTS timeline ON messages(session, id)");
+        query("CREATE TABLE workspaces (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),"
+              " title TEXT, sampleTitle INTEGER DEFAULT 0, directory TEXT, selected INTEGER REFERENCES sessions(id), pinned INTEGER DEFAULT 0,"
+              " archived INTEGER DEFAULT 0, status TEXT DEFAULT 'open')");
+        query("ALTER TABLE messages ADD COLUMN sample INTEGER DEFAULT 0");
+        query("ALTER TABLE sessions ADD COLUMN workspace INTEGER REFERENCES workspaces(id)");
+        query("ALTER TABLE sessions ADD COLUMN closed INTEGER DEFAULT 0");
+        query("ALTER TABLE sessions ADD COLUMN effort TEXT");
+        query("CREATE INDEX tabs ON sessions(workspace, closed)");
+        query("INSERT INTO workspaces(id,project,title,selected,status)"
+              " SELECT id,project,title,id,CASE WHEN length(patch)>0 THEN 'review' ELSE 'open' END FROM sessions");
+        query("UPDATE sessions SET workspace=id");
+        query("CREATE TABLE state (name TEXT PRIMARY KEY, value INTEGER)");
+        query("PRAGMA user_version=1");
+        if (!query("SELECT 1 FROM projects LIMIT 1").next())
+            examples();
+    }
+    query("UPDATE messages SET state='interrupted' WHERE state='running'");
+}
+
+QVariantList Store::projects() const {
+    return rows("SELECT id,name,path,demo FROM projects ORDER BY demo, name COLLATE NOCASE");
+}
+
+QVariantList Store::sessions(const QString &search) const {
+    const auto order = " ORDER BY s.updated DESC,s.id ASC";
+    if (search.isEmpty())
+        return rows(sessionColumns + sessionTables + order);
+    // The text is a literal substring, including user-entered SQL wildcard characters.
+    return rows(sessionColumns + sessionTables +
+                " WHERE instr(lower(COALESCE(w.title,'') || ' ' || p.name || ' ' || s.agent),lower(?))>0"
+                " OR EXISTS (SELECT 1 FROM messages m WHERE m.session=s.id AND instr(lower(m.body),lower(?))>0)"
+                + order + " LIMIT 200", {search, search});
+}
+
+QVariantMap Store::session(qint64 id) const {
+    auto result = rows(sessionColumns + ", s.draft, s.thread, s.model, s.effort, s.writable, s.patch"
+                       + sessionTables + " WHERE s.id=?", {id});
+    return result.value(0).toMap();
+}
+
+qint64 Store::initialSession(qint64 legacySelection) const {
+    auto q = query("SELECT s.id" + sessionTables +
+                   " WHERE w.archived=0 AND s.closed=0 ORDER BY"
+                   " s.id=COALESCE((SELECT value FROM state WHERE name='active'),?) DESC,"
+                   " p.demo ASC, s.updated DESC, s.id ASC LIMIT 1", {legacySelection});
+    return q.next() ? q.value(0).toLongLong() : 0;
+}
+
 qint64 Store::addProject(const QString &name, const QString &path, bool demo) {
     return query("INSERT INTO projects(name,path,demo) VALUES (?,?,?)",
                  {name, path, demo}).lastInsertId().toLongLong();
 }
 
-qint64 Store::addSession(qint64 project, const QString &title, const QString &agent, qint64 time) {
-    return query("INSERT INTO sessions(project,title,agent,updated) VALUES (?,?,?,?)",
-                 {project, title, agent, time}).lastInsertId().toLongLong();
+qint64 Store::openProject(const QString &path, const QString &name) {
+    auto existing = query("SELECT w.selected FROM workspaces w JOIN projects p ON w.project=p.id"
+                          " JOIN sessions s ON w.selected=s.id"
+                          " WHERE COALESCE(NULLIF(w.directory,''),p.path)=? ORDER BY w.archived,s.updated DESC LIMIT 1",
+                          {path});
+    if (existing.next())
+        return existing.value(0).toLongLong();
+    qint64 first = 0;
+    transaction([&] {
+        auto project = query("SELECT id FROM projects WHERE path=?", {path});
+        const auto id = project.next() ? project.value(0).toLongLong() : addProject(name, path, false);
+        first = insertWorkspace(id, {}, "Codex", {}, now());
+    });
+    return first;
 }
 
+qint64 Store::insertTab(qint64 workspace, const QString &agent, qint64 time) {
+    auto insert = query("INSERT INTO sessions(project,workspace,agent,updated)"
+                        " SELECT project,id,?,? FROM workspaces WHERE id=?", {agent, time, workspace});
+    if (insert.numRowsAffected() != 1)
+        return 0;
+    const auto sid = insert.lastInsertId().toLongLong();
+    query("UPDATE workspaces SET selected=? WHERE id=?", {sid, workspace});
+    return sid;
+}
+
+qint64 Store::insertWorkspace(qint64 project, const QString &title, const QString &agent,
+                              const QString &directory, qint64 time) {
+    auto insert = query("INSERT INTO workspaces(project,title,directory)"
+                        " SELECT id,?,? FROM projects WHERE id=?", {title, directory, project});
+    return insert.numRowsAffected() ? insertTab(insert.lastInsertId().toLongLong(), agent, time) : 0;
+}
+
+qint64 Store::createWorkspace(qint64 project, const QString &agent, const QString &title,
+                              const QString &directory) {
+    qint64 first = 0;
+    transaction([&] { first = insertWorkspace(project, title, agent, directory, now()); });
+    return first;
+}
+
+qint64 Store::addTab(qint64 workspace, const QString &agent) {
+    qint64 tab = 0;
+    transaction([&] { tab = insertTab(workspace, agent, now()); });
+    return tab;
+}
+
+void Store::select(qint64 session) {
+    transaction([&] {
+        query("UPDATE sessions SET closed=0 WHERE id=? AND closed=1", {session});
+        query("UPDATE workspaces SET selected=?,archived=0 WHERE id=(SELECT workspace FROM sessions WHERE id=?)",
+              {session, session});
+        query("INSERT OR REPLACE INTO state(name,value) VALUES('active',?)", {session});
+    });
+}
+
+qint64 Store::closeTab(qint64 session) {
+    auto other = query("SELECT id,workspace FROM sessions WHERE workspace=(SELECT workspace FROM sessions WHERE id=?)"
+                       " AND closed=0 AND id<>? ORDER BY updated DESC,id LIMIT 1", {session, session});
+    if (!other.next())
+        return 0;
+    const auto replacement = other.value(0).toLongLong();
+    transaction([&] {
+        query("UPDATE sessions SET closed=1 WHERE id=?", {session});
+        query("UPDATE workspaces SET selected=? WHERE id=? AND selected=?", {replacement, other.value(1), session});
+    });
+    return replacement;
+}
+
+void Store::pin(qint64 workspace, bool pinned) {
+    query("UPDATE workspaces SET pinned=? WHERE id=?", {pinned, workspace});
+}
+
+void Store::rename(qint64 workspace, const QString &title) {
+    query("UPDATE workspaces SET title=?,sampleTitle=0 WHERE id=?", {title, workspace});
+}
+
+void Store::setStatus(qint64 workspace, const QString &status) {
+    query("UPDATE workspaces SET status=? WHERE id=?", {status, workspace});
+}
+
+void Store::archive(qint64 workspace, bool archived) {
+    query("UPDATE workspaces SET archived=? WHERE id=?", {archived, workspace});
+}
+
+void Store::saveDraft(qint64 session, const QString &text) {
+    query("UPDATE sessions SET draft=? WHERE id=?", {text, session});
+}
+
+void Store::configure(qint64 session, const QString &model, const QString &effort, bool writable) {
+    query("UPDATE sessions SET model=?,effort=?,writable=? WHERE id=?", {model, effort, writable, session});
+}
+
+void Store::setThread(qint64 session, const QString &thread) {
+    query("UPDATE sessions SET thread=? WHERE id=?", {thread, session});
+}
+
+void Store::setPatch(qint64 session, const QString &patch) {
+    query("UPDATE sessions SET patch=? WHERE id=?", {patch, session});
+}
+
+void Store::resolveExample(qint64 session) {
+    query("UPDATE sessions SET examplePending=0 WHERE id=?", {session});
+}
+
+Message Store::beginTurn(qint64 session, const QString &prompt) {
+    Message result;
+    transaction([&] {
+        query("UPDATE workspaces SET status='open',title=COALESCE(NULLIF(title,''),?)"
+              " WHERE id=(SELECT workspace FROM sessions WHERE id=?)", {prompt.simplified().left(64), session});
+        query("UPDATE sessions SET updated=?,draft=NULL WHERE id=?", {now(), session});
+        result = addMessage(session, "user", prompt);
+    });
+    return result;
+}
+
+void Store::endTurn(qint64 session, bool succeeded) {
+    query("UPDATE sessions SET updated=? WHERE id=?", {now(), session});
+    if (succeeded)
+        query("UPDATE workspaces SET status='review' WHERE status='open' AND id="
+              "(SELECT workspace FROM sessions WHERE id=?)", {session});
+}
 Message Store::addMessage(qint64 session, const QString &kind, const QString &body, const QString &details,
                           const QString &state, qint64 time) {
     if (!time)
@@ -67,103 +282,14 @@ void Store::updateMessage(const Message &msg) {
 }
 
 QList<Message> Store::history(qint64 session, qint64 before, int count) const {
-    auto q = query("SELECT id,kind,body,details,state,time FROM messages WHERE session=?"
+    auto q = query("SELECT id,kind,body,details,state,time,sample FROM messages WHERE session=?"
                    " AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?", {session, before, before, count});
     QList<Message> result;
     while (q.next()) {
-        result.prepend({q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(),
+        const QString body = q.value(6).toBool() ? tr(q.value(2).toString().toUtf8().constData())
+                                                : q.value(2).toString();
+        result.prepend({q.value(0).toLongLong(), q.value(1).toString(), body,
                         q.value(3).toString(), q.value(4).toString(), q.value(5).toLongLong()});
     }
     return result;
-}
-
-void Store::examples() {
-    query("BEGIN");
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    const qint64 minute = 60000;
-    const auto atlas = addProject("atlas-web", "demo://atlas-web", true);
-    const auto orbit = addProject("orbit-api", "demo://orbit-api", true);
-    const auto kit = addProject("ui-kit", "demo://ui-kit", true);
-    const auto primary = addSession(atlas, "优化搜索框防抖", "Codex", now);
-    addMessage(primary, "user", "给搜索框加上 300ms 防抖，取消上一次未完成的请求，并补充单元测试。", {}, {}, now - minute);
-    addMessage(primary, "assistant", "我先检查搜索组件，再把防抖和请求取消封装到同一个 Hook 里。",
-               {}, {}, now - minute);
-    addMessage(primary, "read", "读取了 2 个文件", "src/hooks/useSearch.ts\nsrc/components/SearchBox.tsx", "completed", now - minute);
-    addMessage(primary, "search", "搜索了 useSearch 的调用位置", "src/components/SearchBox.tsx:18\nsrc/hooks/useSearch.test.ts:7", "completed", now - minute);
-    addMessage(primary, "edit", "修改了 3 个文件", "src/hooks/useSearch.ts\nsrc/components/SearchBox.tsx\nsrc/hooks/useSearch.test.ts", "completed", now);
-    addMessage(primary, "assistant", "已加上 **300ms 防抖**，并用 `AbortController` 取消上一次请求。\n\n测试覆盖了连续输入和组件卸载两种情况。现在可以运行测试了。", {}, {}, now);
-    query("UPDATE sessions SET patch=?, examplePending=1 WHERE id=?", {demoPatch(), primary});
-
-    auto example = [&](qint64 project, int minutes, const QString &title, const QString &agent,
-                       const QString &question, const QString &answer) {
-        const auto time = now - minutes * minute;
-        const auto id = addSession(project, title, agent, time);
-        addMessage(id, "user", question, {}, {}, time - minute);
-        addMessage(id, "assistant", answer, {}, {}, time);
-    };
-    example(atlas, 26, "重构用户设置页", "Pi", "设置页怎么拆分？",
-            "按职责拆成个人资料、通知偏好和外观三个表单。每个表单独立提交，只保存有变化的字段。");
-    example(atlas, 125, "修复暗色闪烁", "Codex", "如何消除页面加载时的白屏闪烁？",
-            "在首屏绘制之前读取本地主题偏好，并同步设置根节点的 `color-scheme`。没有保存偏好时，使用系统主题。");
-    example(orbit, 240, "新增分页接口", "ACP", "写个分页请求示例。", "按更新时间倒序查询，每次取 20 条。\n\n```ts\nconst page = await list({ limit: 20, after: cursor });\n```");
-    example(orbit, 1440, "整理 API 文档", "Codex", "接口文档还缺哪些内容？", "需要补充错误响应、游标失效和空结果这三个示例。");
-    example(kit, 1530, "按钮组件键盘导航", "Pi", "按钮的键盘行为是什么？", "用 Tab 聚焦，按 Enter 或空格激活。禁用时跳过焦点。");
-    query("COMMIT");
-}
-
-QString Store::demoPatch() {
-    return QString::fromUtf8(R"(diff --git a/src/hooks/useSearch.ts b/src/hooks/useSearch.ts
---- a/src/hooks/useSearch.ts
-+++ b/src/hooks/useSearch.ts
-@@ -8,9 +8,17 @@
-   const [items, setItems] = useState([]);
-)" " " R"(
-   useEffect(() => {
--    search(query).then(setItems);
-+    const ctrl = new AbortController();
-+    const timer = setTimeout(() => {
-+      search(query, ctrl.signal)
-+        .then(setItems)
-+        .catch(handleError);
-+    }, 300);
-)" " " R"(
-     return () => {
--      setItems([]);
-+      clearTimeout(timer);
-+      ctrl.abort();
-     };
-   }, [query]);
-+
-+  return items;
-diff --git a/src/components/SearchBox.tsx b/src/components/SearchBox.tsx
---- a/src/components/SearchBox.tsx
-+++ b/src/components/SearchBox.tsx
-@@ -14,5 +14,4 @@
- export function SearchBox() {
-   const [query, setQuery] = useState('');
--  const [items, setItems] = useState([]);
--  useEffect(() => load(query), [query]);
-+  const items = useSearch(query);
-   return <Results items={items} />;
-diff --git a/src/hooks/useSearch.test.ts b/src/hooks/useSearch.test.ts
---- a/src/hooks/useSearch.test.ts
-+++ b/src/hooks/useSearch.test.ts
-@@ -20,2 +20,16 @@
- describe('useSearch', () => {
-+  it('debounces rapid input', () => {
-+    const hook = mountSearch('a');
-+    hook.update('atlas');
-+    vi.advanceTimersByTime(300);
-+    expect(search).toHaveBeenCalledTimes(1);
-+  });
-+
-+  it('aborts on unmount', () => {
-+    const hook = mountSearch('atlas');
-+    vi.advanceTimersByTime(300);
-+    const signal = search.mock.calls[0][1];
-+    hook.unmount();
-+    expect(signal.aborted).toBe(true);
-+  });
- });
-)");
 }
