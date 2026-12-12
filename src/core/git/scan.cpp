@@ -76,7 +76,7 @@ bool Project::changes(Snapshot &view, const QString &prefix) const {
     // full blob IDs. Only pair these reads if the index stayed unchanged.
     const auto index = prefix.isEmpty() ? stagedIndex() : QByteArray{};
     const auto records = read({"status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind",
-                               "--untracked-files=all", "--renames", "--", "."}).split('\0');
+                               "--untracked-files=all", "--ignore-submodules=none", "--renames", "--", "."}).split('\0');
     QString head;
     QMap<QString, QVariantMap> byPath;
     for (int i = 0; i < records.size(); ++i) {

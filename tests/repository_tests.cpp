@@ -453,6 +453,32 @@ exec "$RELAY_TEST_GIT" "$@"
         QVERIFY(!findChange(repo, "selected")["staged"].toBool());
         QVERIFY(findChange(repo, "selected")["unstaged"].toBool());
         QCOMPARE(findChange(repo, "keep")["status"].toString(), "?");
+
+        // A gitlink is signed even when the user's Git display settings hide it.
+        git({"config", "diff.ignoreSubmodules", "all"});
+        git({"config", "diff.submodule", "log"});
+        git({"add", "keep"});
+        repo.refresh();
+        QTRY_VERIFY(!repo.busy());
+        const auto reviewed = repo.commitRevision();
+        const auto head = QString::fromLatin1(git({"rev-parse", "HEAD"}).trimmed());
+        git({"update-index", "--add", "--cacheinfo", "160000," + head + ",dep"});
+        repo.commit("unexpected gitlink");
+        QTRY_VERIFY(!repo.busy());
+        QCOMPARE(committed.size(), 1);
+        QCOMPARE(git({"rev-parse", "HEAD"}).trimmed(), head.toLatin1());
+        repo.refresh();
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.commitRevision() != reviewed);
+        QVERIFY(findChange(repo, "dep")["staged"].toBool());
+        repo.inspect("dep", "staged");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview()["text"].toString().contains("Subproject commit " + head));
+        repo.commit("include reviewed gitlink");
+        QTRY_VERIFY(!repo.busy());
+        QCOMPARE(committed.size(), 2);
+        git({"verify-commit", "HEAD"});
+        QCOMPARE(git({"rev-parse", "HEAD:dep"}).trimmed(), head.toLatin1());
     }
 
     void renameAndDelete() {

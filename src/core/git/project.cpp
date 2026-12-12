@@ -9,7 +9,8 @@
 namespace Git {
 
 const QStringList Project::diffFlags{"--no-ext-diff", "--no-textconv", "--no-color", "--relative",
-                                   "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"};
+                                    "--ignore-submodules=none", "--submodule=short", "--find-renames",
+                                    "--src-prefix=a/", "--dst-prefix=b/"};
 
 Project::Project(const QString &directory, Stop stop)
     : canceled(std::move(stop)), program(QStandardPaths::findExecutable("git")) {
@@ -144,8 +145,9 @@ CommitTarget Project::commitTarget() const {
 }
 
 QByteArray Project::stagedIndex() const {
+    // Git signs staged gitlinks even if display preferences hide submodules.
     return read({"diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff",
-                 "--no-textconv", "--", "."});
+                 "--no-textconv", "--ignore-submodules=none", "--", "."});
 }
 
 // --literal-pathspecs disables globbing, but a directory still selects all of
