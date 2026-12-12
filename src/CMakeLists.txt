@@ -35,6 +35,8 @@ add_library(relay_core STATIC
     core/command.cpp core/command.h
     core/conversations.cpp core/conversations.h
     core/git/repository.cpp core/git/repository.h
+    core/git/project.cpp core/git/project_p.h
+    core/git/scan.cpp core/git/preview.cpp
     core/profiles.cpp core/profiles.h
     viewmodels/workbench.cpp viewmodels/workbench.h
     viewmodels/sessiondiff.cpp viewmodels/sessiondiff.h

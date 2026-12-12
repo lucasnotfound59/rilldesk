@@ -121,7 +121,7 @@ private slots:
     }
 
     void initialBranchAndLiteralPaths() {
-        QStringList paths{"[x].txt", "x.txt", "文 件.cpp", "--look-like-options"};
+        QStringList paths{"[x].txt", "x.txt", QStringLiteral("\uFEFFx.txt"), "文 件.cpp", "--look-like-options"};
 #ifndef Q_OS_WIN
         paths << "tab\tline\nhere.txt" << ":(glob)*.txt";
 #endif
@@ -138,6 +138,7 @@ private slots:
         QCOMPARE(repo.changes().size(), paths.size());
 
         for (const QString &path : paths) {
+            QVERIFY(repo.files().contains(path));
             const auto entry = findChange(repo, path);
             QCOMPARE(entry["status"].toString(), "?");
             QCOMPARE(entry["added"].toInt(), 2);
@@ -152,6 +153,7 @@ private slots:
             QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
             QCOMPARE(git({"ls-files", "-z"}), path.toUtf8() + '\0');
             QVERIFY(findChange(repo, path)["staged"].toBool());
+            QCOMPARE(findChange(repo, path)["added"].toInt(), 2);
             repo.setStaged(path, false);
             QTRY_VERIFY(!repo.busy());
             QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
@@ -159,6 +161,75 @@ private slots:
             QVERIFY(QFileInfo::exists(project + '/' + path));
         }
     }
+
+    void staleFileCannotStageOrUnstageItsReplacementDirectory() {
+        seed();
+        const QString path = "outside.txt";
+        const QString file = project + '/' + path;
+        QVERIFY(save(file, "work in progress\n"));
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(findChange(repo, path)["unstaged"].toBool());
+
+        // A literal pathspec still matches every child if a file became a directory.
+        QVERIFY(QFile::rename(file, file + ".backup"));
+        QVERIFY(QDir().mkpath(file));
+        QVERIFY(save(file + "/private.txt", "not selected\n"));
+        repo.setStaged(path, true);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        QVERIFY(git({"diff", "--cached", "--name-only", "-z"}).isEmpty());
+
+        git({"add", "--", path});
+        const auto index = git({"write-tree"});
+        // Even if the directory disappears from disk, its children still
+        // exist in the index and must not be unstaged by the original action.
+        QVERIFY(QDir().rename(file, file + ".nested"));
+        repo.setStaged(path, false);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        QCOMPARE(git({"write-tree"}), index);
+    }
+
+#ifdef Q_OS_UNIX
+    void redirectedSelectionCannotReadOrStageAnotherFolder() {
+        seed();
+        QVERIFY(save(project + "/src/item.txt", "edited\n"));
+        QVERIFY(QDir().mkpath(project + "/other"));
+        QVERIFY(save(project + "/other/item.txt", "another file\n"));
+        Repository repo;
+        repo.open(project + "/src");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(findChange(repo, "item.txt")["unstaged"].toBool());
+        QVERIFY(QDir().rename(project + "/src", project + "/old"));
+        QVERIFY(QFile::link(project + "/other", project + "/src"));
+        repo.inspect("item.txt", "file");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.preview()["error"].toString().isEmpty());
+        QVERIFY(repo.preview()["text"].toString().isEmpty());
+        repo.setStaged("item.txt", true);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        QVERIFY(git({"diff", "--cached", "--name-only", "-z"}).isEmpty());
+    }
+
+    void colonPrefixedProjectStillGetsSiblingWorktree() {
+        seed();
+        const auto path = temp.path() + "/:project";
+        QVERIFY(QDir().rename(project, path));
+        Repository repo;
+        QSignalSpy created(&repo, &Repository::worktreeCreated);
+        repo.open(path);
+        QTRY_VERIFY(!repo.busy());
+        repo.createWorktree("topic");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QCOMPARE(created.size(), 1);
+        QCOMPARE(created.first().first().toString(), QFileInfo(path).canonicalFilePath() + "-topic");
+        QVERIFY(QFileInfo::exists(path + "-topic/src/item.txt"));
+    }
+#endif
 
     void historyAndPartialChanges() {
         seed();
