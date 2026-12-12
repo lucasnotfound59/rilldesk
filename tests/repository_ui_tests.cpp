@@ -204,9 +204,33 @@ private slots:
         QTest::keyClick(ui.view, Qt::Key_Escape);
         QTRY_VERIFY(!ui.item("commitMessage"));
         QCOMPARE(git(project, {"rev-parse", "HEAD"}).trimmed(), head);
+
+        // A second edit is absent from the staged preview. Unstage must not add it.
+        const auto later = edited + "// unstaged change\n";
+        QVERIFY(save(project + '/' + path, later));
+        repo->refresh();
+        QTRY_VERIFY(!repo->busy() && ui.item(row) && ui.item(row)->property("unstaged").toBool());
+        QVERIFY(ui.item(row)->property("staged").toBool());
+        QCOMPARE(git(project, {"show", ":" + path}), edited);
+        const auto unstageLabel = ui.item(row)->property("actionLabel").toString();
+        QVERIFY(ui.click("changeFilter"));
+        QTRY_VERIFY(ui.item("option_unstaged"));
+        QVERIFY(ui.click("option_unstaged"));
+        QTRY_VERIFY(ui.item(row) && ui.item("file_src/index.ts"));
+        QVERIFY(ui.item(row)->property("actionLabel").toString() != unstageLabel);
+        QVERIFY(ui.click("changeFilter"));
+        QTRY_VERIFY(ui.item("option_staged"));
+        QVERIFY(ui.click("option_staged"));
+        QTRY_VERIFY(ui.item(row) && !ui.item("file_src/index.ts"));
         QVERIFY(ui.click(stage));
         QTRY_VERIFY(!repo->busy() && !ui.item(row));
         QCOMPARE(git(project, {"status", "--porcelain", "-z"}), status);
+        QCOMPARE(git(project, {"show", ":" + path}), original);
+        QFile workingFile(project + '/' + path);
+        QVERIFY(workingFile.open(QIODevice::ReadOnly));
+        QCOMPARE(workingFile.readAll(), later);
+        workingFile.close();
+        QVERIFY(save(project + '/' + path, edited));
 
         QVERIFY(ui.click("commits"));
         QTRY_VERIFY(ui.item("commit_0"));

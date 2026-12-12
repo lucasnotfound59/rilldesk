@@ -23,7 +23,8 @@ AbstractButton {
     readonly property bool changes: panel.view === "changes"
     readonly property bool canStage: changes && !folder && panel.gitChanges && status !== "" && status !== "U"
     readonly property bool selected: panel.shell.page === "preview" && path === panel.shell.previewPath
-    readonly property string actionLabel: staged && !unstaged ? qsTr("取消暂存") : qsTr("暂存文件")
+    readonly property bool unstage: staged && (!unstaged || panel.mode === "staged")
+    readonly property string actionLabel: unstage ? qsTr("取消暂存") : qsTr("暂存文件")
     readonly property color stateColor: status === "D" || status === "U" ? T.red : staged || status === "?" || status === "A" ? T.green : T.amber
     objectName: (folder ? "directory_" : "file_") + path
     implicitHeight: 30
@@ -86,7 +87,7 @@ AbstractButton {
             ToolTip.visible: hovered && enabled
             ToolTip.text: row.actionLabel
             ToolTip.delay: 300
-            onClicked: row.panel.repo.setStaged(row.path, !(row.staged && !row.unstaged))
+            onClicked: row.panel.repo.setStaged(row.path, !row.unstage)
             leftInset: 2
             rightInset: 2
             topInset: 4
@@ -99,8 +100,8 @@ AbstractButton {
             contentItem: Item {
                 Glyph {
                     size: 11
-                    name: stage.hovered && stage.enabled ? row.staged && !row.unstaged ? "x" : "plus"
-                         : row.status === "U" ? "circle-alert" : row.staged && !row.unstaged ? "check"
+                    name: stage.hovered && stage.enabled ? row.unstage ? "x" : "plus"
+                         : row.status === "U" ? "circle-alert" : row.unstage ? "check"
                          : row.status === "D" ? "file-minus" : ["?", "A"].includes(row.status) ? "plus"
                          : row.staged ? "check-check" : row.status === "R" ? "arrow-right" : "dot"
                     color: row.stateColor
