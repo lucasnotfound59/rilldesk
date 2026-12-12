@@ -107,7 +107,7 @@ QString CodeFormat::html(const QString &code, const QString &languageOrPath) {
         return code.toHtmlEscaped();
 #ifdef RELAY_HAS_KSYNTAX
     Highlighter *syntax = nullptr;
-    if (!languageOrPath.isEmpty()) {
+    if (!languageOrPath.isEmpty() && languageOrPath.size() <= 1024) {
         static thread_local Highlighter instance;
         if (instance.select(languageOrPath))
             syntax = &instance;
@@ -132,6 +132,8 @@ QString CodeFormat::html(const QString &code, const QString &languageOrPath) {
 #endif
         else
             output += genericLine(line);
+        if (output.size() > code.size() + maxMarkup)
+            return code.toHtmlEscaped();
     }
     return output;
 }
