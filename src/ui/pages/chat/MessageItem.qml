@@ -12,6 +12,9 @@ Item {
     required property string details
     required property string statusText
     required property bool matched
+    required property int matchOffset
+    readonly property int pageSize: 16384
+    readonly property bool longText: prose && body.length > pageSize
     required property string stamp
     required property var shell
     required property int margin
@@ -22,8 +25,8 @@ Item {
     readonly property bool failed: statusText === "failed" || statusText === "declined" || statusText === "interrupted"
     readonly property bool running: statusText === "running" || statusText === "inProgress"
     readonly property int pad: user || issue ? 13 : 0
-    property bool unfolded: false
-    height: prose ? bubble.height + (user ? 25 : 26) : activity.height
+    property bool unfolded: !prose && matched && matchOffset > 0
+    height: prose ? (longText ? longMessage.height : bubble.height) + (user ? 25 : 26) : activity.height
 
     Rectangle {
         anchors.fill: parent
@@ -37,16 +40,34 @@ Item {
         width: parent.width - 2 * card.margin
         height: parent.height
         anchors.horizontalCenter: parent.horizontalCenter
+        Loader {
+            id: longMessage
+            y: card.user ? 3 : 14
+            width: parent.width
+            active: card.longText
+            visible: active
+            sourceComponent: PagedOutput {
+                objectName: "messagePages"
+                maximum: Math.min(450, card.shell.height * 0.47)
+                pageSize: card.pageSize
+                mono: false
+                follow: card.running
+                matchOffset: card.matchOffset
+                source: card.body
+                stamp: card.stamp
+                onCopyRequested: card.shell.desk.copy(source)
+            }
+        }
         Rectangle {
             id: bubble
-            visible: card.prose
+            visible: card.prose && !card.longText
             y: card.user ? 3 : 14
             x: card.user ? parent.width - width : 0
             width: card.user ? Math.min(parent.width * 0.85, measure.implicitWidth + 2 * card.pad + 1) : parent.width
             height: message.contentHeight + (card.pad ? 16 : 0)
             color: card.user ? T.surface : card.issue ? "#fff3f1" : "transparent"
             radius: 12
-            LabelText { id: measure; visible: false; text: card.user ? card.body : ""; size: 15 }
+            LabelText { id: measure; visible: false; text: card.user && !card.longText ? card.body : ""; size: 15 }
             TextEdit {
                 id: message
                 objectName: card.user ? "userMessage" : "assistantMessage"
@@ -58,7 +79,7 @@ Item {
                 selectedTextColor: T.ink
                 wrapMode: TextEdit.Wrap
                 textFormat: card.assistant && !card.running ? TextEdit.RichText : TextEdit.PlainText
-                text: !card.prose ? "" : textFormat === TextEdit.RichText ? card.shell.desk.markdown(card.body) : card.body
+                text: !card.prose || card.longText ? "" : textFormat === TextEdit.RichText ? card.shell.desk.markdown(card.body) : card.body
                 font.family: T.sans
                 font.pixelSize: 15
                 font.hintingPreference: Font.PreferNoHinting
@@ -71,7 +92,7 @@ Item {
             }
         }
         ActionButton {
-            visible: card.prose && hovered.hovered && !card.running
+            visible: card.prose && !card.longText && hovered.hovered && !card.running
             x: bubble.x - width - 1
             y: bubble.y + (card.user ? 5 : 0)
             glyph: "copy"
@@ -116,7 +137,7 @@ Item {
                     LabelText {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: card.body.split("\n", 1)[0]
+                        text: card.prose ? "" : card.body.slice(0, 512).split("\n", 1)[0]
                         size: 13
                         color: card.failed ? T.amber : T.muted
                     }
@@ -140,29 +161,14 @@ Item {
                 width: parent.width
                 active: card.unfolded
                 visible: active
-                sourceComponent: Rectangle {
-                    implicitHeight: Math.min(240, output.contentHeightHint + 29)
-                    radius: 9
-                    color: T.inset
-                    border.color: T.line
-                    LabelText { x: 12; y: 7; size: 11; color: T.muted; text: card.stamp }
-                    ActionButton {
-                        x: parent.width - width - 4
-                        y: 3
-                        glyph: "copy"
-                        iconSize: 13
-                        implicitHeight: 24
-                        tip: qsTr("复制详情")
-                        onClicked: card.shell.desk.copy(output.text)
-                    }
-                    PlainOutput {
-                        id: output
-                        anchors.fill: parent
-                        anchors.topMargin: 28
-                        insetTop: 2
-                        text: card.body + (card.details && card.details !== card.body ? "\n\n" + card.details : "")
-                        size: 12
-                    }
+                sourceComponent: PagedOutput {
+                    objectName: "toolPages"
+                    pageSize: card.pageSize
+                    matchOffset: card.matchOffset
+                    source: card.body + (card.details && card.details !== card.body ? "\n\n" + card.details : "")
+                    stamp: card.stamp
+                    follow: card.running
+                    onCopyRequested: card.shell.desk.copy(source)
                 }
             }
         }

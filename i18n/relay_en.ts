@@ -710,9 +710,24 @@ To work with a local agent, add a project and check your configuration in Settin
         <source>工具</source>
         <translation>Tool</translation>
     </message>
+</context>
+<context>
+    <name>PagedOutput</name>
     <message>
-        <source>复制详情</source>
-        <translation>Copy details</translation>
+        <source>原文</source>
+        <translation>Plain text</translation>
+    </message>
+    <message>
+        <source>上一页</source>
+        <translation>Previous page</translation>
+    </message>
+    <message>
+        <source>下一页</source>
+        <translation>Next page</translation>
+    </message>
+    <message>
+        <source>复制全文</source>
+        <translation>Copy full text</translation>
     </message>
 </context>
 <context>

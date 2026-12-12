@@ -37,6 +37,7 @@ Result matches(const QSqlDatabase &db, const QString &term, const QVariantList &
             const auto pos = body.indexOf(term, 0, Qt::CaseInsensitive);
             if (pos >= 0) {
                 row["matchId"] = recent.value(0);
+                row["matchOffset"] = pos;
                 row["excerpt"] = body.mid(qMax<qsizetype>(0, pos - 28), 130).simplified();
                 break;
             }

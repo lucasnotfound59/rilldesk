@@ -44,7 +44,7 @@ public:
     Q_INVOKABLE void searchHistory(const QString &term) {
         store.search(term.trimmed(), record.value("demo").toBool());
     }
-    Q_INVOKABLE void select(qint64 session, qint64 match = 0);
+    Q_INVOKABLE void select(qint64 session, qint64 match = 0, int offset = 0);
     Q_INVOKABLE void newWorkspace(qint64 project, const QString &agent = "Codex",
                                   const QString &title = {}, bool reuseDirectory = false);
     Q_INVOKABLE void addTab(const QString &agent);

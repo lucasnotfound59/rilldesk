@@ -18,7 +18,7 @@ public:
     bool hasEarlier() const { return before; }
     bool hasLater() const { return after; }
     int matchRow() const { return match; }
-    void select(qint64 session, qint64 message = 0);
+    void select(qint64 session, qint64 message = 0, int position = 0);
     void retranslate();
     void append(const Message &msg);
     void change(const Message &msg);
@@ -36,6 +36,7 @@ private:
     QList<Message> rows;
     qint64 selected = 0;
     int match = -1;
+    int offset = 0;
     bool before = false;
     bool after = false;
 };

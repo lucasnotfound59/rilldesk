@@ -150,7 +150,7 @@ void Workbench::retranslate() {
     refresh(active);
 }
 
-void Workbench::select(qint64 session, qint64 match) {
+void Workbench::select(qint64 session, qint64 match, int offset) {
     if (!session)
         return;
     if (!persistDraft())
@@ -188,7 +188,7 @@ void Workbench::select(qint64 session, qint64 match) {
     emit currentChanged();
     refreshNavigation();
     sessionDiff.set(session, store.patch(session));
-    conversations.select(session, match);
+    conversations.select(session, match, offset);
     emit selected();
 }
 

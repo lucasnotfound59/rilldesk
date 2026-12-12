@@ -19,10 +19,10 @@ Conversations::~Conversations() {
     }
 }
 
-void Conversations::select(qint64 session, qint64 match) {
+void Conversations::select(qint64 session, qint64 match, int offset) {
     flush();
     active = session;
-    timeline.select(active, match);
+    timeline.select(active, match, offset);
 }
 
 QVariantMap Conversations::approval(qint64 id) const {

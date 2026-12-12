@@ -18,7 +18,7 @@ ColumnLayout {
         const selected = results[index]
         if (selected) {
             dialog.close()
-            desk.select(selected.id, selected.matchId || 0)
+            desk.select(selected.id, selected.matchId || 0, selected.matchOffset || 0)
         }
     }
     function refresh() {

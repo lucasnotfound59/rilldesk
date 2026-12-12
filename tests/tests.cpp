@@ -2,6 +2,7 @@
 #include "rendering/diff/review.h"
 #include "app/ui.h"
 
+#include <QClipboard>
 #include <QElapsedTimer>
 #include <QScreen>
 #include <QQuickItem>
@@ -482,6 +483,56 @@ private slots:
         }
         QCOMPARE(QSettings().value("ui/language").toString(), "zh_CN");
         QSettings().remove("ui/language");
+    }
+
+    void longMessage() {
+        // The emoji crosses the first UTF-16 page boundary.
+        const auto body = QString(16383, u'a') + QStringLiteral("🦋") + QString(198000, u'汉') + " needle";
+        const auto db = workspace.filePath("long.sqlite");
+        qint64 tab = 0;
+        {
+            Store seed(db);
+            tab = seed.createWorkspace(1, "Codex", "Large text");
+            seed.addMessage(tab, "terminal", "build", body, "completed");
+            seed.addMessage(tab, "assistant", body, {}, "completed");
+        }
+        Language language(false, "zh_CN");
+        Workbench desk(db);
+        desk.select(tab);
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        loadUi(engine, desk, language);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        window->resize(1400, 900);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *root = window->contentItem();
+        QTRY_VERIFY(findItem(root, "messagePages"));
+        auto *output = findItem(root, "messagePages");
+        QCOMPARE(output->property("page").toInt(), 0);
+        QCOMPARE(output->property("pageText").toString().size(), 16383);
+        QVERIFY(click(window, "messagePagesNext"));
+        QCOMPARE(output->property("page").toInt(), 1);
+        QVERIFY(output->property("pageText").toString().startsWith(QStringLiteral("🦋")));
+        QVERIFY(click(window, "messagePagesCopy"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), body);
+        QVERIFY(click(window, "tool_terminal"));
+        QTRY_VERIFY(findItem(root, "toolPages"));
+        QVERIFY(click(window, "toolPagesNext"));
+        QVERIFY(click(window, "toolPagesCopy"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), "build\n\n" + body);
+
+        QSignalSpy results(&desk, &Workbench::historyReady);
+        desk.searchHistory("needle");
+        QTRY_COMPARE(results.size(), 1);
+        const auto hit = results.first().first().toList().first().toMap();
+        QCOMPARE(hit["matchOffset"].toInt(), body.indexOf("needle"));
+        desk.select(tab, hit["matchId"].toLongLong(), hit["matchOffset"].toInt());
+        QTRY_VERIFY(findItem(root, "messagePages"));
+        output = findItem(root, "messagePages");
+        QCOMPARE(output->property("page").toInt(), output->property("count").toInt() - 1);
+        QVERIFY(output->property("pageText").toString().endsWith("needle"));
+        QCOMPARE(warnings.size(), 0);
     }
 
     void interface() {

@@ -1,11 +1,11 @@
 #include "messages.h"
 #include <QDateTime>
 
-enum Role { Kind = Qt::UserRole + 1, Body, Details, State, Stamp, Matched };
+enum Role { Kind = Qt::UserRole + 1, Body, Details, State, Stamp, Matched, MatchOffset };
 
 QHash<int, QByteArray> Messages::roleNames() const {
     return {{Kind, "kind"}, {Body, "body"}, {Details, "details"}, {State, "statusText"},
-            {Stamp, "stamp"}, {Matched, "matched"}};
+            {Stamp, "stamp"}, {Matched, "matched"}, {MatchOffset, "matchOffset"}};
 }
 
 int Messages::rowCount(const QModelIndex &parent) const {
@@ -23,6 +23,7 @@ QVariant Messages::data(const QModelIndex &index, int role) const {
     case State: return msg.state;
     case Stamp: return QDateTime::fromMSecsSinceEpoch(msg.time).toString("HH:mm");
     case Matched: return index.row() == match;
+    case MatchOffset: return index.row() == match ? offset : 0;
     default: return {};
     }
 }
@@ -40,9 +41,10 @@ QList<Message> Messages::page(qint64 edge, bool forward) {
     return result;
 }
 
-void Messages::select(qint64 session, qint64 message) {
+void Messages::select(qint64 session, qint64 message, int position) {
     beginResetModel();
     selected = session;
+    offset = position;
     match = -1;
     after = false;
     rows = page(message ? message + 1 : 0, false);

@@ -13,7 +13,7 @@ public:
     ~Conversations() override;
 
     Messages *messages() { return &timeline; }
-    void select(qint64 session, qint64 match = 0);
+    void select(qint64 session, qint64 match = 0, int offset = 0);
     bool busy(qint64 id) const { return runs.contains(id); }
     bool stopping(qint64 id) const { return runs.value(id).stopping; }
     bool anyRunning() const { return !runs.isEmpty(); }

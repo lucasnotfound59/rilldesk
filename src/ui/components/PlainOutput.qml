@@ -10,6 +10,14 @@ ScrollView {
     property alias insetTop: content.topPadding
     property alias insetBottom: content.bottomPadding
     property bool autoscroll: false
+    property int reveal: 0
+    function position() {
+        if (autoscroll)
+            content.cursorPosition = content.length
+        else
+            content.cursorPosition = Math.max(0, Math.min(reveal, content.length))
+    }
+    onRevealChanged: Qt.callLater(position)
     property bool mono: true
     clip: true
     contentWidth: availableWidth
@@ -31,6 +39,6 @@ ScrollView {
         selectionColor: T.selection
         selectedTextColor: T.ink
         background: null
-        onTextChanged: if (view.autoscroll) cursorPosition = length
+        onTextChanged: Qt.callLater(view.position)
     }
 }
