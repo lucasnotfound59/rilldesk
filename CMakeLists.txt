@@ -89,3 +89,11 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS Concurrent)
 target_sources(relay_core PRIVATE src/repository.h src/repository.cpp)
 target_link_libraries(relay_core PRIVATE Qt6::Concurrent)
+
+target_sources(relay_core PRIVATE
+    src/agentregistry.h src/agentregistry.cpp
+    src/stdioagent.h src/stdioagent.cpp
+    src/jsonrpcagent.h src/jsonrpcagent.cpp
+    src/pi.h src/pi.cpp
+    src/acp.h src/acp.cpp
+)
