@@ -108,9 +108,16 @@ bool Project::changes(Snapshot &view, const QString &prefix) const {
             throw Failure{QCoreApplication::translate("Repository", "变更文件超过 %1 个，请缩小项目范围。").arg(maxFiles)};
         file["path"] = path;
         file["name"] = QFileInfo(path).fileName();
-        file["status"] = untracked ? "?" : conflict ? "U" : QString::fromLatin1(staged ? xy.left(1) : xy.right(1));
+        // A cached deletion and an untracked replacement produce two
+        // records for one path. Keep the index code regardless of their order.
+        if (staged)
+            file["status"] = QString::fromLatin1(xy.left(1));
+        if (untracked || conflict || xy[1] != '.')
+            file["worktreeStatus"] = untracked ? "?" : conflict ? "U" : QString::fromLatin1(xy.right(1));
         file["staged"] = staged || file.value("staged").toBool();
-        file["unstaged"] = untracked || conflict || xy[1] != '.';
+        file["unstaged"] = file.contains("worktreeStatus");
+        if (!file.value("staged").toBool())
+            file["status"] = file.value("worktreeStatus");
         file["added"] = 0;
         file["removed"] = 0;
         file["binary"] = false;
@@ -155,7 +162,7 @@ bool Project::changes(Snapshot &view, const QString &prefix) const {
     for (auto it = byPath.begin(); it != byPath.end(); ++it) {
         auto &file = it.value();
         hasStaged |= file.value("staged").toBool();
-        if (file["status"] == "?") {
+        if (file.value("worktreeStatus") == "?") {
             file["truncated"] = true;
             if (budget > 0 && !canceled->load()) {
                 try {

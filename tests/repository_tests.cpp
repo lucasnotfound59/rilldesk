@@ -481,6 +481,27 @@ exec "$RELAY_TEST_GIT" "$@"
         QCOMPARE(git({"rev-parse", "HEAD:dep"}).trimmed(), head.toLatin1());
     }
 
+    void stagedDeletionWithUntrackedCopy() {
+        seed();
+        git({"rm", "--cached", "--", "outside.txt"});
+        QVERIFY(save(project + "/outside.txt", "replacement\n"));
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        const auto file = findChange(repo, "outside.txt");
+        QVERIFY(file["staged"].toBool() && file["unstaged"].toBool());
+        QCOMPARE(file["status"].toString(), "D");
+        QCOMPARE(file["worktreeStatus"].toString(), "?");
+        QVERIFY(repo.files().contains("outside.txt"));
+        repo.inspect("outside.txt", "staged");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview()["text"].toString().contains("-two\n"));
+        QVERIFY(!repo.preview()["text"].toString().contains("replacement"));
+        repo.inspect("outside.txt", "unstaged");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview()["text"].toString().contains("+replacement\n"));
+    }
+
     void renameAndDelete() {
         seed();
         git({"mv", "outside.txt", "renamed file.txt"});

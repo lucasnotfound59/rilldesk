@@ -15,6 +15,7 @@ Rectangle {
     property string selectedView: ""
     readonly property string view: selectedView || (shell.demo || shell.changes.length ? "changes" : "files")
     property string mode: "diff"
+    readonly property string previewMode: view === "files" ? "file" : mode
     property bool filtering: false
     property bool showHistory: false
     property string location: ""
@@ -28,7 +29,7 @@ Rectangle {
 
     function rebuild() {
         if (location !== shell.current.path) {
-            tree.load([], [], false)
+            tree.load([], [], "file")
             location = shell.current.path
             mode = "diff"
             showHistory = false
@@ -38,14 +39,14 @@ Rectangle {
         if (mode !== "diff" && (!shell.hasGit || mode === "agent" && desk.changes.length === 0))
             mode = "diff"
         const files = shell.demo ? shell.changes.map(f => f.path) : repo.files
-        tree.load(files, view === "files" ? shell.changes : filtered, view === "changes")
+        tree.load(files, view === "files" ? shell.changes : filtered, previewMode)
     }
     function open(row, path, folder) {
         if (folder)
             tree.toggle(row)
         else {
             selectedView = view
-            shell.inspector(path, view === "files" ? "file" : mode)
+            shell.inspector(path, previewMode)
         }
     }
     function hideFilter() {
@@ -60,12 +61,23 @@ Rectangle {
         return ({diff: shell.demo || !shell.hasGit ? qsTr("会话变更") : qsTr("未提交"),
                  agent: qsTr("会话变更"), staged: qsTr("已暂存"), unstaged: qsTr("未暂存")})[key]
     }
+    function selectMode(next) {
+        if (mode === next)
+            return
+        mode = next
+        if (shell.page !== "preview" || !["diff", "staged", "unstaged", "agent"].includes(shell.previewMode))
+            return
+        if (filtered.some(change => change.path === shell.previewPath))
+            shell.inspector(shell.previewPath, mode)
+        else
+            shell.closePreview()
+    }
     function changeFilter(anchor) {
         const modes = ["diff", "staged", "unstaged"]
         if (desk.changes.length)
             modes.push("agent")
         shell.choices(anchor, modes.map(item => ({key: item, label: modeLabel(item), checked: mode === item})),
-                      item => mode = item, 185)
+                      selectMode, 185)
     }
     function more(anchor) {
         let items = [

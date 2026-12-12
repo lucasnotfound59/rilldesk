@@ -70,7 +70,12 @@ ColumnLayout {
             width: list.width - 10
             FileBadge { filename: stagedFile.modelData.name }
             LabelText { Layout.fillWidth: true; text: stagedFile.modelData.path; size: 13; elide: Text.ElideMiddle }
-            LabelText { text: stagedFile.modelData.status; color: T.muted; size: 12 }
+            LabelText {
+                objectName: "commitStatus_" + stagedFile.modelData.path
+                text: stagedFile.modelData.status
+                color: T.muted
+                size: 12
+            }
         }
     }
     LabelText {

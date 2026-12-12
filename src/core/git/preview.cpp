@@ -59,7 +59,7 @@ QVariantMap Project::inspect(const Request &request, const QVariantMap &change) 
     QString text;
     bool binary = false;
     bool truncated = false;
-    const bool newFile = change.value("status") == "?" && (mode == "diff" || mode == "unstaged");
+    const bool newFile = change.value("worktreeStatus") == "?" && (mode == "diff" || mode == "unstaged");
     if (mode == "file" || newFile) {
         auto bytes = readFile(path, previewBytes + 1);
         truncated = bytes.size() > previewBytes;

@@ -262,6 +262,56 @@ private slots:
         QCOMPARE(warnings.size(), 0);
     }
 
+    void stagedDeletionBadge() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is not installed");
+        QTemporaryDir project;
+        QVERIFY(project.isValid());
+        QVERIFY(seed(project.path()));
+        git(project.path(), {"rm", "--cached", "--", "README.md"});
+        Language language(false, "en");
+        Workbench desk(":memory:");
+        auto *repo = desk.repository();
+        QQmlApplicationEngine engine;
+        loadUi(engine, desk, language);
+        Window ui{qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))};
+        QVERIFY(ui.view);
+        ui.view->resize(1400, 900);
+        QVERIFY(QTest::qWaitForWindowExposed(ui.view));
+        desk.openProject(QUrl::fromLocalFile(project.path()));
+        QTRY_VERIFY(!repo->busy());
+        QVERIFY(ui.click("commit"));
+        QTRY_VERIFY(ui.item("commitStatus_README.md"));
+        QCOMPARE(ui.item("commitStatus_README.md")->property("text").toString(), "D");
+        QTest::keyClick(ui.view, Qt::Key_Escape);
+        QTRY_VERIFY(!ui.item("commitMessage"));
+        QVERIFY(ui.click("changeFilter"));
+        QTRY_VERIFY(ui.item("option_staged"));
+        QVERIFY(ui.click("option_staged"));
+        QTRY_VERIFY(ui.item("file_README.md") && !ui.item("file_src/index.ts"));
+        QCOMPARE(ui.item("file_README.md")->property("status").toString(), "D");
+        QVERIFY(ui.click("changeFilter"));
+        QTRY_VERIFY(ui.item("option_unstaged"));
+        QVERIFY(ui.click("option_unstaged"));
+        QTRY_VERIFY(ui.item("file_README.md") && ui.item("file_src/index.ts"));
+        QCOMPARE(ui.item("file_README.md")->property("status").toString(), "?");
+
+        // The new filter excludes this path entirely, so close its old patch.
+        QVERIFY(ui.click("file_src/index.ts"));
+        QTRY_VERIFY(!repo->busy() && ui.item("inspectorLines"));
+        QVERIFY(ui.click("changeFilter"));
+        QTRY_VERIFY(ui.item("option_staged"));
+        QVERIFY(ui.click("option_staged"));
+        QTRY_VERIFY(!ui.item("file_src/index.ts"));
+        QCOMPARE(ui.view->property("page").toString(), "chat");
+        QVERIFY(repo->preview().isEmpty());
+        QVERIFY(ui.click("filesTab"));
+        QTRY_VERIFY(ui.item("file_README.md") && !ui.item("file_README.md")->property("changes").toBool());
+        QCOMPARE(ui.item("file_README.md")->property("status").toString(), "?");
+        QVERIFY(ui.click("file_README.md"));
+        QTRY_VERIFY(!repo->busy() && repo->preview()["text"].toString().startsWith("# Atlas"));
+    }
+
     void workflow_data() {
         QTest::addColumn<QString>("locale");
         QTest::newRow("zh_CN") << QString("zh_CN");
@@ -340,7 +390,7 @@ private slots:
         QVERIFY(ui.click("changeFilter"));
         QTRY_VERIFY(ui.item("option_staged"));
         QVERIFY(ui.click("option_staged"));
-        QTRY_VERIFY(ui.item(row) && !ui.item("file_src/index.ts"));
+        QTRY_VERIFY(!repo->busy() && ui.item(row) && !ui.item("file_src/index.ts"));
         QVERIFY(ui.click("commit"));
         QTRY_VERIFY(ui.item("commitMessage") && ui.item("performGit"));
         QVERIFY(!ui.item("performGit")->isEnabled());
@@ -383,10 +433,19 @@ private slots:
         QVERIFY(ui.click("option_unstaged"));
         QTRY_VERIFY(ui.item(row) && ui.item("file_src/index.ts"));
         QVERIFY(ui.item(row)->property("actionLabel").toString() != unstageLabel);
+        QVERIFY(ui.click(row));
+        QTRY_VERIFY(!repo->busy() && ui.item("inspectorLines"));
+        QCOMPARE(repo->preview()["mode"].toString(), "unstaged");
+        QVERIFY(repo->preview()["text"].toString().contains("+// unstaged change"));
         QVERIFY(ui.click("changeFilter"));
         QTRY_VERIFY(ui.item("option_staged"));
         QVERIFY(ui.click("option_staged"));
-        QTRY_VERIFY(ui.item(row) && !ui.item("file_src/index.ts"));
+        QTRY_VERIFY(!repo->busy() && ui.item(row) && !ui.item("file_src/index.ts"));
+        QVERIFY(ui.item(row)->property("selected").toBool());
+        QCOMPARE(ui.view->property("previewMode").toString(), "staged");
+        QCOMPARE(repo->preview()["mode"].toString(), "staged");
+        QVERIFY(repo->preview()["text"].toString().contains("+export const delay = 300"));
+        QVERIFY(!repo->preview()["text"].toString().contains("unstaged change"));
         QVERIFY(ui.click(stage));
         QTRY_VERIFY(!repo->busy() && !ui.item(row));
         QCOMPARE(git(project, {"status", "--porcelain", "-z"}), status);

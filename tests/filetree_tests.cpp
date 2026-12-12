@@ -30,7 +30,7 @@ private slots:
     void orderAndDepth() {
         FileTree tree;
         QAbstractItemModelTester tester(&tree, QAbstractItemModelTester::FailureReportingMode::QtTest);
-        tree.load(files, {}, false);
+        tree.load(files, {}, "file");
         QCOMPARE(names(tree), QStringList({"docs", "guide.md", "packages/website/src", "components/nested",
                                           "index.ts", "a.txt", "README.md"}));
         QCOMPARE(field(tree, 2, "path").toString(), "packages/website/src");
@@ -67,7 +67,7 @@ private slots:
             QVariantMap{{"path", "src/old.cpp"}, {"status", "D"}, {"unstaged", true}, {"removed", 5}},
             QVariantMap{{"path", "new file"}, {"status", "?"}, {"unstaged", true}, {"added", 1}}};
         const QStringList tracked{"src/old.cpp", "src/ui/main.cpp", "README.md", "README.md"};
-        tree.load(tracked, changes, true);
+        tree.load(tracked, changes, "diff");
         QCOMPARE(names(tree), QStringList({"src", "assets", "icon.png", "ui", "main.cpp", "old.cpp", "new file"}));
         QCOMPARE(field(tree, 0, "added").toInt(), 7);
         QCOMPARE(field(tree, 0, "removed").toInt(), 7);
@@ -81,7 +81,7 @@ private slots:
         QCOMPARE(field(tree, 5, "status").toString(), "D");
         QCOMPARE(field(tree, 6, "status").toString(), "?");
 
-        tree.load(tracked, changes, false);
+        tree.load(tracked, changes, "file");
         QCOMPARE(names(tree), QStringList({"src", "assets", "ui", "new file", "README.md"}));
         QCOMPARE(field(tree, 0, "removed").toInt(), 2);
         QVERIFY(field(tree, 4, "status").toString().isEmpty());
@@ -96,7 +96,7 @@ private slots:
                                    "--- /dev/null\n+++ b/dir/new\n@@ -0,0 +1 @@\n+new\n"
                                    "diff --git a/before b/dir/after\nrename from before\nrename to dir/after\n");
         patch << QVariantMap{{"path", "dir/conflict"}, {"status", "U"}};
-        tree.load({}, patch, true);
+        tree.load({}, patch, "diff");
         QCOMPARE(names(tree), QStringList({"dir", "after", "conflict", "new", "old"}));
         QCOMPARE(field(tree, 0, "status").toString(), "U");
         QCOMPARE(field(tree, 0, "added").toInt(), 1);
@@ -109,7 +109,7 @@ private slots:
     void searchAndRefresh() {
         FileTree tree;
         QAbstractItemModelTester tester(&tree, QAbstractItemModelTester::FailureReportingMode::QtTest);
-        tree.load(files, {}, false);
+        tree.load(files, {}, "file");
         tree.toggle(2);
         const auto collapsed = names(tree);
         QSignalSpy filters(&tree, &FileTree::filterChanged);
@@ -123,32 +123,32 @@ private slots:
         QCOMPARE(tree.rowCount(), 0);
         tree.setFilter("");
         QCOMPARE(names(tree), collapsed);
-        tree.load(files + QStringList{"packages/website/src/extra.ts"}, {}, false);
+        tree.load(files + QStringList{"packages/website/src/extra.ts"}, {}, "file");
         QCOMPARE(names(tree), collapsed);
 
         const QVariantList changes{QVariantMap{{"path", "packages/website/src/extra.ts"}, {"status", "A"}}};
-        tree.load(files, changes, true);
+        tree.load(files, changes, "diff");
         QCOMPARE(tree.rowCount(), 2);
         tree.collapseAll();
-        tree.load(files, changes, false);
+        tree.load(files, changes, "file");
         QCOMPARE(names(tree), collapsed);
         tree.expandAll();
-        tree.load(files, changes, true);
+        tree.load(files, changes, "diff");
         QCOMPARE(tree.rowCount(), 1);
-        tree.load({}, {}, false);
+        tree.load({}, {}, "file");
         QCOMPARE(tree.rowCount(), 0);
-        tree.load(files, changes, true);
+        tree.load(files, changes, "diff");
         QCOMPARE(tree.rowCount(), 2);
     }
 
     void compactFolderSplitsOnRefresh() {
         FileTree tree;
-        tree.load({"pkg/app/src/a.qml"}, {}, false);
+        tree.load({"pkg/app/src/a.qml"}, {}, "file");
         QCOMPARE(names(tree), QStringList({"pkg/app/src", "a.qml"}));
         tree.toggle(0);
-        tree.load({"pkg/app/src/a.qml", "pkg/docs/guide.md"}, {}, false);
+        tree.load({"pkg/app/src/a.qml", "pkg/docs/guide.md"}, {}, "file");
         QCOMPARE(names(tree), QStringList({"pkg"}));
-        tree.load({"pkg/app/src/a.qml"}, {}, false);
+        tree.load({"pkg/app/src/a.qml"}, {}, "file");
         QCOMPARE(names(tree), QStringList({"pkg/app/src"}));
         tree.toggle(0);
         QCOMPARE(tree.rowCount(), 2);
@@ -157,11 +157,11 @@ private slots:
     void literalPaths() {
         FileTree tree;
         const QString literal = "目录/包含 空格/制\t表\n符.md";
-        tree.load({"../outside", "a/../b", "/absolute", "empty/", "", "x//y", literal, literal}, {}, false);
+        tree.load({"../outside", "a/../b", "/absolute", "empty/", "", "x//y", literal, literal}, {}, "file");
         QCOMPARE(names(tree), QStringList({"目录/包含 空格", "制\t表\n符.md"}));
         QCOMPARE(field(tree, 1, "path").toString(), literal);
         const QString deep = QString("level/").repeated(300);
-        tree.load({deep + "file"}, {}, false);
+        tree.load({deep + "file"}, {}, "file");
         QCOMPARE(tree.rowCount(), 2);
         QCOMPARE(field(tree, 0, "name").toString(), deep.chopped(1));
         QCOMPARE(field(tree, 1, "path").toString(), deep + "file");
@@ -173,7 +173,7 @@ private slots:
         paths.reserve(30000);
         for (int i = 0; i < 30000; ++i)
             paths.append(QString("src/project%1/file%2.cpp").arg(i % 100).arg(i));
-        tree.load(paths, {}, false);
+        tree.load(paths, {}, "file");
         QCOMPARE(tree.rowCount(), 101);
         QCOMPARE(field(tree, 3, "name").toString(), "project2");
         tree.expandAll();
@@ -187,7 +187,7 @@ private slots:
 
         // A modified file can be outside the bounded ls-files result.
         const QVariantList changes{QVariantMap{{"path", "src/project33/outside.cpp"}, {"status", "M"}}};
-        tree.load(paths, changes, false);
+        tree.load(paths, changes, "file");
         tree.expandAll();
         QCOMPARE(tree.rowCount(), 30101);
         tree.setFilter("outside.cpp");

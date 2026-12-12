@@ -18,10 +18,12 @@ struct Change {
     bool unstaged = false;
     bool binary = false;
 
-    static Change from(const QVariantMap &change) {
+    static Change from(const QVariantMap &change, const QString &mode) {
         static const QHash<QString, QString> patchCodes{
             {"added", "A"}, {"deleted", "D"}, {"modified", "M"}, {"renamed", "R"}, {"copied", "C"}};
-        const auto raw = change.value("status").toString();
+        const auto worktree = change.value("worktreeStatus").toString();
+        const bool showWorktree = mode == "file" || mode == "unstaged" || (mode != "staged" && worktree == "?");
+        const auto raw = showWorktree && !worktree.isEmpty() ? worktree : change.value("status").toString();
         return {patchCodes.value(raw, raw), change.value("added").toInt(), change.value("removed").toInt(),
                 change.value("staged").toBool(), change.value("unstaged").toBool(), change.value("binary").toBool()};
     }
@@ -100,7 +102,8 @@ bool byName(const Node &left, const Node &right) {
     return !b.isEmpty() || (a.isEmpty() && left.name < right.name);
 }
 
-QList<Node> tree(const QStringList &files, const QVariantList &changes, bool changesOnly) {
+QList<Node> tree(const QStringList &files, const QVariantList &changes, const QString &mode) {
+    const bool changesOnly = mode != "file";
     QHash<QString, Change> leaves;
     // Git status and the file scan have separate limits. Reserve room for
     // changed files first, even when they lie outside the scan's first page.
@@ -109,7 +112,7 @@ QList<Node> tree(const QStringList &files, const QVariantList &changes, bool cha
     for (const auto &value : changes) {
         const auto change = value.toMap();
         const auto path = QDir::fromNativeSeparators(change.value("path").toString());
-        const auto summary = Change::from(change);
+        const auto summary = Change::from(change, mode);
         if (!changesOnly && summary.status == "D") {
             deleted.insert(path);
             leaves.remove(path);
@@ -308,14 +311,14 @@ void FileTree::setFilter(const QString &filter) {
     emit filterChanged();
 }
 
-void FileTree::load(const QStringList &files, const QVariantList &changes, bool changesOnly) {
-    auto nodes = tree(files, changes, changesOnly);
+void FileTree::load(const QStringList &files, const QVariantList &changes, const QString &mode) {
+    auto nodes = tree(files, changes, mode);
     beginResetModel();
     if (files.isEmpty() && changes.isEmpty()) {
         state->files = {Expansion::Root};
         state->changes = state->search = {Expansion::All};
     }
-    state->changesOnly = changesOnly;
+    state->changesOnly = mode != "file";
     state->nodes = std::move(nodes);
     state->match();
     state->rows = state->visible();

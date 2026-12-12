@@ -18,7 +18,8 @@ public:
 
     QString filter() const;
     void setFilter(const QString &filter);
-    Q_INVOKABLE void load(const QStringList &files, const QVariantList &changes, bool changesOnly);
+    // The mode matches Repository::inspect so status badges describe the displayed patch.
+    Q_INVOKABLE void load(const QStringList &files, const QVariantList &changes, const QString &mode);
     Q_INVOKABLE void toggle(int row);
     Q_INVOKABLE void collapseAll();
     Q_INVOKABLE void expandAll();
