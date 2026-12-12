@@ -20,3 +20,12 @@ foreach(size 1400x900 1280x800 1152x720 800x600)
     set_tests_properties(snapshot_${size} PROPERTIES TIMEOUT 20
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FATAL_WARNINGS=1")
 endforeach()
+
+add_executable(relay_agent_fixture agent_fixture.cpp)
+target_link_libraries(relay_agent_fixture PRIVATE Qt6::Core)
+add_executable(relay_agent_tests agents.cpp)
+target_link_libraries(relay_agent_tests PRIVATE relay_core Qt6::Test)
+add_dependencies(relay_agent_tests relay_agent_fixture)
+add_test(NAME agents COMMAND relay_agent_tests)
+set_tests_properties(agents PROPERTIES TIMEOUT 60
+    ENVIRONMENT "QT_FATAL_WARNINGS=1;RELAY_AGENT_FIXTURE=$<TARGET_FILE:relay_agent_fixture>")

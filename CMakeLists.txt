@@ -52,3 +52,11 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(tests)
 endif()
+
+target_sources(relay_core PRIVATE
+    src/agentregistry.h src/agentregistry.cpp
+    src/stdioagent.h src/stdioagent.cpp
+    src/jsonrpcagent.h src/jsonrpcagent.cpp
+    src/pi.h src/pi.cpp
+    src/acp.h src/acp.cpp
+)

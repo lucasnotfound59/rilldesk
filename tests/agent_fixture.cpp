@@ -1,0 +1,264 @@
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QThread>
+#include <iostream>
+
+// Contract fixture. Only JSONL, argv, environment and cwd cross the process boundary.
+using Object = QJsonObject;
+using Array = QJsonArray;
+#define EXPECT(condition) do { if (!(condition)) std::exit(__LINE__ % 250 + 1); } while (false)
+
+static Object readMessage() {
+    std::string line;
+    EXPECT(std::getline(std::cin, line));
+    auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(line));
+    EXPECT(doc.isObject());
+    return doc.object();
+}
+
+static void writeMessage(const Object &message, bool newline = true) {
+    std::cout << QJsonDocument(message).toJson(QJsonDocument::Compact).toStdString();
+    if (newline)
+        std::cout << '\n';
+    std::cout << std::flush;
+}
+
+static Object rpc(const QString &method, bool acp = true) {
+    const auto message = readMessage();
+    EXPECT(message["method"] == method);
+    EXPECT(acp ? message["jsonrpc"] == "2.0" : !message.contains("jsonrpc"));
+    return message;
+}
+
+static void reply(const Object &request, const Object &result) {
+    Object message{{"id", request["id"]}, {"result", result}};
+    if (request.contains("jsonrpc"))
+        message.insert("jsonrpc", "2.0");
+    writeMessage(message);
+}
+
+static void recordCancel(const QString &name) {
+    QFile marker(name);
+    EXPECT(marker.open(QIODevice::WriteOnly));
+}
+
+static void pi(const QString &mode, const QStringList &args) {
+    QStringList expected{"--mode", "rpc"};
+    if (mode != "pi-extension")
+        expected << "--no-approve" << "--no-extensions" << "--no-skills" << "--no-prompt-templates"
+                 << "--tools" << "read,grep,find,ls";
+    if (mode == "pi-resume" || mode == "pi-mismatch")
+        expected << "--session" << "pi-thread";
+    if (mode == "pi-resume")
+        expected << "--model" << "custom/model" << "--thinking" << "high";
+    EXPECT(args == expected);
+    const auto hello = readMessage();
+    EXPECT(hello["type"] == "get_state");
+    const auto session = mode == "pi-mismatch" ? "other" : "pi-thread";
+    Object data{{"sessionId", session}, {"model", Object{{"id", "model"}}}};
+    if (mode == "pi-no-model")
+        data["model"] = Object{{"id", "unknown"}};
+    writeMessage({{"type", "response"}, {"id", hello["id"]}, {"command", "get_state"},
+                  {"success", true}, {"data", data}});
+    const auto prompt = readMessage();
+    EXPECT(prompt["type"] == "prompt" && prompt["message"] == "hello\n世界");
+    if (mode == "pi-failed") {
+        writeMessage({{"type", "response"}, {"id", prompt["id"]}, {"command", "prompt"},
+                      {"success", false}, {"error", "test rejection"}});
+        return;
+    }
+    writeMessage({{"type", "response"}, {"id", prompt["id"]}, {"command", "prompt"}, {"success", true},
+                  {"data", Object{{"disposition", mode == "pi-handled" ? "handled" : "started"}}}});
+    if (mode == "pi-handled")
+        return;
+    if (mode == "pi-extension") {
+        writeMessage({{"type", "extension_ui_request"}, {"id", "select"}, {"method", "select"}});
+        const auto selection = readMessage();
+        EXPECT(selection["id"] == "select" && selection["cancelled"].toBool());
+        writeMessage({{"type", "extension_ui_request"}, {"id", "confirm"}, {"method", "confirm"},
+                      {"title", "Fixture"}, {"message", "Proceed?"}});
+        const auto confirmation = readMessage();
+        EXPECT(confirmation["id"] == "confirm" && confirmation["confirmed"].toBool());
+    }
+    writeMessage({{"type", "tool_execution_start"}, {"toolCallId", "tool1"}, {"toolName", "read"},
+                  {"args", Object{{"path", "README.md"}}}});
+    if (mode == "pi-abort") {
+        EXPECT(readMessage().value("type") == "abort");
+        recordCancel("Pi");
+        writeMessage({{"type", "agent_settled"}, {"aborted", true}});
+        return;
+    }
+    const Array content{Object{{"type", "text"}, {"text", "test output"}}};
+    writeMessage({{"type", "tool_execution_end"}, {"toolCallId", "tool1"}, {"toolName", "read"},
+                  {"result", Object{{"content", content}}}});
+    writeMessage({{"type", "message_end"}, {"message", Object{{"role", "assistant"}, {"stopReason", "error"},
+                                                                {"errorMessage", "retry later"}}}});
+    writeMessage({{"type", "agent_end"}, {"willRetry", true}});
+    if (mode == "pi-error") {
+        writeMessage({{"type", "agent_settled"}, {"aborted", false}});
+        return;
+    }
+    writeMessage({{"type", "auto_retry_start"}, {"attempt", 1}});
+    writeMessage({{"type", "message_start"}, {"message", Object{{"role", "assistant"}}}});
+    for (const auto &kind : {"thinking_delta", "text_delta"})
+        writeMessage({{"type", "message_update"}, {"assistantMessageEvent", Object{{"type", kind}, {"delta", "答"}}}});
+    Array final{Object{{"type", "thinking"}, {"thinking", "not text"}}, Object{{"type", "text"}, {"text", "答复"}}};
+    writeMessage({{"type", "message_end"}, {"message", Object{{"role", "assistant"}, {"stopReason", "stop"},
+                                                               {"content", final}}}});
+    writeMessage({{"type", "agent_end"}, {"willRetry", false}});
+    writeMessage({{"type", "auto_retry_end"}, {"success", true}});
+    writeMessage({{"type", "agent_settled"}, {"aborted", false}}, false);
+}
+
+static void update(const Object &change, const QString &session = "acp-thread") {
+    writeMessage({{"jsonrpc", "2.0"}, {"method", "session/update"},
+                  {"params", Object{{"sessionId", session}, {"update", change}}}});
+}
+
+static void chunk(const QString &text, const QString &session = "acp-thread") {
+    update({{"sessionUpdate", "agent_message_chunk"}, {"content", Object{{"type", "text"}, {"text", text}}}}, session);
+}
+
+static void permission(int id, const QString &session, bool allow) {
+    Array options{Object{{"kind", "allow_always"}, {"optionId", "always"}},
+                  Object{{"kind", "reject_once"}, {"optionId", "deny"}}};
+    if (allow)
+        options.append(Object{{"kind", "allow_once"}, {"optionId", "once"}});
+    writeMessage({{"jsonrpc", "2.0"}, {"method", "session/request_permission"}, {"id", id},
+                  {"params", Object{{"sessionId", session}, {"toolCall", Object{{"toolCallId", "t"}}},
+                                    {"options", options}}}});
+}
+
+static void decision(int id, const QString &expected = {}) {
+    const auto message = readMessage();
+    const auto outcome = message["result"]["outcome"];
+    EXPECT(message["id"].toInt() == id && message["jsonrpc"] == "2.0");
+    EXPECT(expected.isEmpty() ? outcome["outcome"] == "cancelled" :
+           outcome["outcome"] == "selected" && outcome["optionId"] == expected);
+}
+
+static void acp(const QString &mode, const QStringList &args) {
+    const QStringList expected{"--acp", "two words", "$HOME", ";"};
+    EXPECT(args == expected);
+    const auto hello = rpc("initialize");
+    EXPECT(hello["params"]["protocolVersion"].toInt() == 1);
+    EXPECT(hello["params"]["clientCapabilities"].toObject().isEmpty());
+    Object capabilities{{"loadSession", mode != "acp-unavailable"}};
+    if (mode == "acp-resume")
+        capabilities["sessionCapabilities"] = Object{{"resume", Object{}}};
+    reply(hello, {{"protocolVersion", mode == "acp-version" ? 2 : 1}, {"agentCapabilities", capabilities}});
+    const bool history = mode == "acp-load" || mode == "acp-resume";
+    const auto open = rpc(!history ? "session/new" : mode == "acp-load" ? "session/load" : "session/resume");
+    EXPECT(QDir(open["params"]["cwd"].toString()) == QDir::current());
+    EXPECT(open["params"]["mcpServers"].isArray() && open["params"]["mcpServers"].toArray().isEmpty());
+    if (history) {
+        EXPECT(open["params"]["sessionId"] == "acp-thread");
+        chunk("replayed old message");
+    }
+    Object model{{"id", "selector"}, {"type", "select"}, {"category", "model"}, {"currentValue", "default"},
+                 {"options", Array{Object{{"group", "fixture"}, {"options", Array{Object{{"value", "demo"}}}}}}}};
+    Object session{{"configOptions", Array{model}}};
+    if (!history)
+        session["sessionId"] = "acp-thread";
+    reply(open, session);
+    if (mode == "acp-load") {
+        const auto select = rpc("session/set_config_option");
+        EXPECT(select["params"]["configId"] == "selector" && select["params"]["value"] == "demo");
+        model["currentValue"] = "demo";
+        reply(select, {{"configOptions", Array{model}}});
+    }
+    const auto prompt = rpc("session/prompt");
+    EXPECT(prompt["params"]["sessionId"] == "acp-thread");
+    EXPECT(prompt["params"]["prompt"][0]["text"] == "hello\n世界");
+    chunk("foreign", "other");
+    chunk("答");
+    chunk("复");
+    update({{"sessionUpdate", "tool_call"}, {"toolCallId", "t"}, {"kind", "execute"}, {"title", "test"},
+            {"rawInput", Object{{"command", "fixture"}}}, {"status", "pending"}});
+    permission(51, "other", true);
+    decision(51);
+    permission(52, "acp-thread", true);
+    permission(53, "acp-thread", false);
+    if (mode == "acp-cancel") {
+        decision(52);
+        decision(53);
+        const auto interrupt = rpc("session/cancel");
+        EXPECT(!interrupt.contains("id") && interrupt["params"]["sessionId"] == "acp-thread");
+        recordCancel("ACP");
+        reply(prompt, {{"stopReason", "cancelled"}});
+        return;
+    }
+    decision(52, "once");
+    decision(53, "deny");
+    Object result{{"type", "content"}, {"content", Object{{"type", "text"}, {"text", "done"}}}};
+    update({{"sessionUpdate", "tool_call_update"}, {"toolCallId", "t"}, {"status", "completed"},
+            {"content", Array{result}}});
+    chunk("finished");
+    reply(prompt, {{"stopReason", "end_turn"}});
+    chunk("too late");
+}
+
+static void codex(const QString &mode) {
+    reply(rpc("initialize", false), {});
+    rpc("initialized", false);
+    const auto thread = rpc("thread/resume", false);
+    EXPECT(thread["params"]["threadId"] == "c" && thread["params"]["approvalsReviewer"] == "user");
+    reply(thread, {{"thread", Object{{"id", "c"}}},
+                   {"sandbox", Object{{"type", mode == "codex-unsafe" ? "dangerFullAccess" : "readOnly"}}}});
+    const auto prompt = rpc("turn/start", false);
+    EXPECT(prompt["params"]["effort"] == "medium");
+    Object fields{{"threadId", "c"}, {"turnId", "current"}, {"itemId", "cmd"}};
+    Object turn{{"id", "current"}, {"status", "inProgress"}};
+    const auto event = [&fields](const QString &method, const Object &extra) {
+        auto message = fields;
+        for (auto it = extra.begin(); it != extra.end(); ++it)
+            message.insert(it.key(), it.value());
+        writeMessage({{"method", method}, {"params", message}});
+    };
+    event("turn/completed", {{"turn", Object{{"id", "old"}, {"status", "completed"}}}});
+    event("turn/started", {{"turn", turn}});
+    reply(prompt, {{"turn", turn}});
+    event("turn/started", {{"turn", Object{{"id", "old"}}}});
+    event("item/agentMessage/delta", {{"turnId", "old"}, {"delta", "foreign"}});
+    event("item/started", {{"item", Object{{"type", "commandExecution"}, {"id", "cmd"}, {"command", "test"}}}});
+    event("item/commandExecution/outputDelta", {{"delta", "output"}});
+    event("item/completed", {{"item", Object{{"type", "commandExecution"}, {"id", "cmd"}, {"status", "completed"}}}});
+    fields.insert("permissions", Object{{"network", Object{{"enabled", true}}}});
+    writeMessage({{"id", "access"}, {"method", "item/permissions/requestApproval"}, {"params", fields}});
+    const auto answer = readMessage();
+    EXPECT(answer["id"] == "access" && answer["result"]["scope"] == "turn");
+    EXPECT(answer["result"]["permissions"] == fields.value("permissions"));
+    turn["status"] = "completed";
+    event("turn/completed", {{"turn", turn}});
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    const auto mode = qEnvironmentVariable("RELAY_ADAPTER_CASE");
+    EXPECT(QDir::current().dirName() == "test project");
+    EXPECT(QDir(qEnvironmentVariable("HOME")) == QDir::current());
+    auto args = app.arguments().mid(1);
+    if (mode == "pi-script") {
+        EXPECT(!args.isEmpty() && args.takeFirst() == QDir::current().filePath("entry point.js"));
+    }
+    if (mode == "crash") {
+        std::cerr << "private stderr content" << std::endl;
+        return 37;
+    }
+    if (mode == "idle") {
+        QThread::msleep(8000);
+        return 0;
+    }
+    if (mode.startsWith("pi-"))
+        pi(mode, args);
+    else if (mode.startsWith("acp-"))
+        acp(mode, args);
+    else if (mode.startsWith("codex-"))
+        codex(mode);
+    else
+        return 111;
+}
