@@ -87,12 +87,17 @@ void StdioAgent::send(const Object &message) {
 void StdioAgent::readLines(bool last) {
     // Frame bytes, not QStrings. A partial UTF-8 code point may straddle two reads.
     constexpr qsizetype limit = 32 * 1024 * 1024;
-    buffer += process.readAllStandardOutput();
+    const auto bytes = process.readAllStandardOutput();
+    if (state == Closing || state == Ended)
+        return;
+    // The existing prefix has already been scanned. Only search newly arrived bytes.
+    qsizetype search = buffer.size();
+    buffer += bytes;
     if (last && !buffer.isEmpty())
         buffer.append('\n');
     qsizetype start = 0;
     while (state != Closing && state != Ended) {
-        const auto end = buffer.indexOf('\n', start);
+        const auto end = buffer.indexOf('\n', search);
         if ((end < 0 ? buffer.size() : end) - start > limit) {
             finish(tr("%1 返回的单条消息过大。").arg(name));
             return;
@@ -101,6 +106,7 @@ void StdioAgent::readLines(bool last) {
             break;
         const auto line = buffer.mid(start, end - start).trimmed();
         start = end + 1;
+        search = start;
         if (line.isEmpty())
             continue;
         const auto doc = QJsonDocument::fromJson(line);

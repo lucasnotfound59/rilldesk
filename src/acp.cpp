@@ -100,8 +100,9 @@ void Acp::result(const QString &method, const Object &payload) {
     } else if (method == "session/set_model") {
         prompt();
     } else if (method == "session/prompt") {
-        finishMessage();
         const auto reason = payload["stopReason"].toString();
+        if (!stopping() && reason == "end_turn")
+            finishMessage();
         if (reason == "end_turn" || reason == "cancelled")
             finish({}, reason == "cancelled");
         else if (reason == "max_tokens")
@@ -159,6 +160,7 @@ void Acp::finishMessage() {
     if (!streamedText.isEmpty()) {
         emit assistant(QString::number(messageCount), streamedText, true);
         streamedText.clear();
+        streamId.clear();
     }
 }
 
@@ -172,12 +174,17 @@ void Acp::notification(const QString &method, const Object &params) {
         const auto delta = update["content"]["text"].toString();
         if (delta.isEmpty())
             return;
-        if (streamedText.isEmpty())
+        const auto id = update["messageId"].toString();
+        if (streamId != id)
+            finishMessage();
+        if (streamedText.isEmpty()) {
+            streamId = id;
             ++messageCount;
+        }
         streamedText += delta;
         emit assistant(QString::number(messageCount), delta, false);
     } else if (type == "tool_call" || type == "tool_call_update") {
-        if (type == "tool_call")
+        if (type == "tool_call" && streamId.isEmpty())
             finishMessage();
         updateTool(update);
     } else if (type == "plan") {
