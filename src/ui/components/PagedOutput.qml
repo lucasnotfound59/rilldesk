@@ -16,7 +16,7 @@ Rectangle {
     property int selected: -1
     readonly property int count: Math.max(1, Math.ceil(source.length / pageSize))
     readonly property int page: Math.max(0, Math.min(count - 1, selected >= 0 ? selected
-                              : follow ? count - 1 : Math.floor(matchOffset / pageSize)))
+                              : follow ? count - 1 : pageAt(matchOffset)))
     readonly property string pageText: count === 1 ? source : source.slice(boundary(page), boundary(page + 1))
     signal copyRequested()
     onFollowChanged: {
@@ -27,6 +27,11 @@ Rectangle {
     radius: 9
     color: T.inset
 
+    function pageAt(offset) {
+        // A surrogate pair can pull the start of the next page back one unit.
+        const index = Math.floor(Math.max(0, offset) / pageSize)
+        return offset >= boundary(index + 1) ? index + 1 : index
+    }
     function boundary(index) {
         const pos = Math.min(source.length, index * pageSize)
         const ch = source.charCodeAt(pos)

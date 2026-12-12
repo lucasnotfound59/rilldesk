@@ -524,15 +524,18 @@ private slots:
         QCOMPARE(QGuiApplication::clipboard()->text(), "build\n\n" + body);
 
         QSignalSpy results(&desk, &Workbench::historyReady);
-        desk.searchHistory("needle");
-        QTRY_COMPARE(results.size(), 1);
-        const auto hit = results.first().first().toList().first().toMap();
-        QCOMPARE(hit["matchOffset"].toInt(), body.indexOf("needle"));
-        desk.select(tab, hit["matchId"].toLongLong(), hit["matchOffset"].toInt());
-        QTRY_VERIFY(findItem(root, "messagePages"));
-        output = findItem(root, "messagePages");
-        QCOMPARE(output->property("page").toInt(), output->property("count").toInt() - 1);
-        QVERIFY(output->property("pageText").toString().endsWith("needle"));
+        for (const QString term : {"needle", "🦋"}) {
+            desk.searchHistory(term);
+            QTRY_COMPARE(results.size(), 1);
+            const auto hit = results.takeFirst().first().toList().first().toMap();
+            QCOMPARE(hit["matchOffset"].toInt(), body.indexOf(term));
+            desk.select(tab, hit["matchId"].toLongLong(), hit["matchOffset"].toInt());
+            QTRY_VERIFY(findItem(root, "messagePages"));
+            output = findItem(root, "messagePages");
+            const int page = term == "🦋" ? 1 : output->property("count").toInt() - 1;
+            QCOMPARE(output->property("page").toInt(), page);
+            QVERIFY(output->property("pageText").toString().contains(term));
+        }
         QCOMPARE(warnings.size(), 0);
     }
 
