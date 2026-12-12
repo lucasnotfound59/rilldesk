@@ -39,3 +39,8 @@ add_dependencies(relay_agent_tests relay_agent_fixture)
 add_test(NAME agents COMMAND relay_agent_tests)
 set_tests_properties(agents PROPERTIES TIMEOUT 60
     ENVIRONMENT "QT_FATAL_WARNINGS=1;RELAY_AGENT_FIXTURE=$<TARGET_FILE:relay_agent_fixture>")
+
+add_executable(relay_filetree_tests filetree_tests.cpp)
+target_link_libraries(relay_filetree_tests PRIVATE relay_core Qt6::Test)
+add_test(NAME filetree COMMAND relay_filetree_tests)
+set_tests_properties(filetree PROPERTIES TIMEOUT 30)

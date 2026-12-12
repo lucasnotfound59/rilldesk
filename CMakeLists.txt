@@ -97,3 +97,5 @@ target_sources(relay_core PRIVATE
     src/pi.h src/pi.cpp
     src/acp.h src/acp.cpp
 )
+
+target_sources(relay_core PRIVATE src/filetree.cpp src/filetree.h)
