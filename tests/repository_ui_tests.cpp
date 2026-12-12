@@ -119,7 +119,14 @@ struct Window {
 class RepositoryUiTests : public QObject {
     Q_OBJECT
 private slots:
-    void dismissedWorktree() {
+    void delayedWorktree_data() {
+        QTest::addColumn<bool>("locked");
+        QTest::newRow("dismissed form") << false;
+        QTest::newRow("busy database") << true;
+    }
+
+    void delayedWorktree() {
+        QFETCH(bool, locked);
         if (QStandardPaths::findExecutable("git").isEmpty())
             QSKIP("Git is not installed");
         QTemporaryDir workspace;
@@ -129,10 +136,7 @@ private slots:
         QVERIFY(seed(project));
         Language language(false, "en");
         Workbench desk(workspace.filePath("relay.sqlite"));
-        desk.openProject(QUrl::fromLocalFile(project));
-        desk.addTab("ACP");
         auto *repo = desk.repository();
-        const auto source = desk.current().value("id");
         QQmlApplicationEngine engine;
         QSignalSpy warnings(&engine, &QQmlEngine::warnings);
         loadUi(engine, desk, language);
@@ -140,6 +144,9 @@ private slots:
         QVERIFY(ui.view);
         ui.view->resize(1400, 900);
         QVERIFY(QTest::qWaitForWindowExposed(ui.view));
+        desk.openProject(QUrl::fromLocalFile(project));
+        desk.addTab("ACP");
+        const auto source = desk.current().value("id");
         QTRY_VERIFY(!repo->busy());
         QVERIFY(ui.click("worktree"));
         QTRY_VERIFY(ui.item("branchName"));
@@ -158,6 +165,43 @@ private slots:
         QSignalSpy created(repo, &Repository::worktreeCreated);
         QVERIFY(ui.click("performGit"));
         QTRY_VERIFY(repo->writing());
+        if (locked) {
+            const auto parent = desk.current().value("project");
+            const auto cleanup = qScopeGuard([] { QSqlDatabase::removeDatabase("tree-lock"); });
+            auto other = QSqlDatabase::addDatabase("QSQLITE", "tree-lock");
+            other.setDatabaseName(workspace.filePath("relay.sqlite"));
+            QVERIFY(other.open());
+            QSqlQuery lock(other);
+            QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+            QSignalSpy notices(&desk, &Workbench::notice);
+            unblock.release();
+            QTRY_COMPARE(created.size(), 1);
+            QTRY_VERIFY(!repo->busy());
+            const auto sibling = created.first().first().toString();
+            QVERIFY(QDir(sibling).exists());
+            QVERIFY(!ui.item("branchName"));
+            QVERIFY(!notices.isEmpty());
+            QVERIFY(notices.last().first().toString().contains(QDir::toNativeSeparators(sibling)));
+            QVERIFY(!ui.view->close());
+            QVERIFY(lock.exec("ROLLBACK"));
+            desk.newWorkspace(1, "Pi");
+            const auto selected = desk.current().value("id");
+            QVERIFY(selected != source);
+            const auto registered = [&] {
+                int count = 0;
+                for (const auto &row : desk.workspaces()) {
+                    const auto entry = row.toMap();
+                    if (entry.value("path") == sibling && entry.value("project") == parent)
+                        ++count;
+                }
+                return count;
+            };
+            QTRY_COMPARE(registered(), 1);
+            QCOMPARE(created.size(), 1);
+            QCOMPARE(desk.current().value("id"), selected);
+            QCOMPARE(warnings.size(), 0);
+            return;
+        }
         QTest::keyClick(ui.view, Qt::Key_Escape);
         QTRY_VERIFY(!ui.item("branchName"));
         QVERIFY(ui.click("permission"));
@@ -172,6 +216,7 @@ private slots:
         QVERIFY(desk.current().value("writable").toBool());
         const auto sibling = created.first().first().toString();
         desk.openProject(QUrl::fromLocalFile(sibling));
+        QTRY_VERIFY(!repo->busy());
         QCOMPARE(desk.current().value("agent").toString(), "Codex");
         QVERIFY(!desk.current().value("writable").toBool());
         QCOMPARE(warnings.size(), 0);

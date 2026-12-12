@@ -45,6 +45,7 @@ public:
     qint64 openProject(const QString &path, const QString &name);
     qint64 createWorkspace(qint64 project, const QString &agent, const QString &title = {},
                            const QString &directory = {});
+    qint64 registerWorktree(const QString &source, const QString &directory);
     qint64 addTab(qint64 workspace, const QString &agent);
     bool select(qint64 session);
     qint64 closeTab(qint64 session);

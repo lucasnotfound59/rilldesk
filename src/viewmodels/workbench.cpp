@@ -26,6 +26,8 @@ Workbench::Workbench(const QString &database, QObject *parent)
     dateTimer.start(60000);
     connect(&repo, &Repository::notice, this, &Workbench::notice);
     connect(&repo, &Repository::worktreeCreated, this, &Workbench::worktreeCreated);
+    worktreeTimer.setInterval(500);
+    connect(&worktreeTimer, &QTimer::timeout, this, &Workbench::retryWorktrees);
     connect(&conversations, &Conversations::changed, this, &Workbench::refresh);
     connect(&sessionDiff, &SessionDiff::updated, this, &Workbench::changesChanged);
     connect(&conversations, &Conversations::patchChanged, this, [this](qint64 id, const QString &patch) {
@@ -101,7 +103,13 @@ void Workbench::stopAll() {
 }
 
 bool Workbench::prepareClose() {
-    return persistDraft();
+    if (!persistDraft())
+        return false;
+    retryWorktrees();
+    if (pendingWorktrees.isEmpty())
+        return true;
+    reportPendingWorktree(pendingWorktrees.firstKey());
+    return false;
 }
 
 void Workbench::refreshNavigation() {
@@ -238,27 +246,47 @@ void Workbench::openProject(const QUrl &folder) {
         return;
     }
     const auto path = info.canonicalFilePath();
+    if (pendingWorktrees.contains(path)) {
+        retryWorktrees();
+        if (pendingWorktrees.contains(path)) {
+            reportPendingWorktree(path);
+            return;
+        }
+    }
     select(store.openProject(path, info.fileName().isEmpty() ? path : info.fileName()));
 }
 
 void Workbench::worktreeCreated(const QString &path, const QString &source) {
-    const auto sessions = store.sessions();
-    for (const auto &item : sessions) {
-        const auto row = item.toMap();
-        if (row.value("path").toString() == source) {
-            const auto tab = store.createWorkspace(row.value("project").toLongLong(), "Codex", QFileInfo(path).fileName(), path);
-            if (!tab)
-                break;
-            // Only the form which submitted this operation may choose to
-            // navigate. A dismissed form must not steal a different tab's focus.
-            refreshNavigation();
-            emit worktreeAdded(tab);
-            if (active != tab)
-                emit notice(tr("已添加工作树 %1").arg(QDir::toNativeSeparators(path)));
-            return;
-        }
+    const auto tab = store.registerWorktree(source, path);
+    if (!tab) {
+        pendingWorktrees.insert(path, source);
+        worktreeTimer.start();
+        emit worktreeFinished(0);
+        reportPendingWorktree(path);
+        return;
     }
-    emit notice(tr("工作树已创建在 %1").arg(QDir::toNativeSeparators(path)));
+    refreshNavigation();
+    emit worktreeFinished(tab);
+    if (active != tab)
+        emit notice(tr("已添加工作树 %1").arg(QDir::toNativeSeparators(path)));
+}
+
+void Workbench::reportPendingWorktree(const QString &path) {
+    emit notice(tr("工作树已创建在 %1。正在重试保存工作区，请稍后再关闭窗口。").arg(QDir::toNativeSeparators(path)));
+}
+
+void Workbench::retryWorktrees() {
+    // Git has already succeeded. Only retry SQLite, and never navigate
+    // from a delayed registration into a new dialog or another tab.
+    while (!pendingWorktrees.isEmpty()) {
+        const auto path = pendingWorktrees.firstKey();
+        if (!store.registerWorktree(pendingWorktrees.first(), path))
+            return;
+        pendingWorktrees.remove(path);
+        refreshNavigation();
+        emit notice(tr("已添加工作树 %1").arg(QDir::toNativeSeparators(path)));
+    }
+    worktreeTimer.stop();
 }
 
 void Workbench::showFolder() {

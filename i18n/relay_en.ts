@@ -1432,8 +1432,8 @@ const page = await list({ limit: 20, after: cursor });
         <translation>Added worktree %1</translation>
     </message>
     <message>
-        <source>工作树已创建在 %1</source>
-        <translation>Created a worktree at %1</translation>
+        <source>工作树已创建在 %1。正在重试保存工作区，请稍后再关闭窗口。</source>
+        <translation>Worktree created at %1. Relay is retrying the workspace save. Keep this window open until it finishes.</translation>
     </message>
     <message>
         <source>无法打开项目文件夹。</source>

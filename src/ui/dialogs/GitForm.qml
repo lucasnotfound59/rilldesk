@@ -34,11 +34,12 @@ ColumnLayout {
     }
     Connections {
         target: form.dialog.desk
-        function onWorktreeAdded(session) {
+        function onWorktreeFinished(session) {
             if (!form.commit && form.submitted && form.dialog.visible && form.dialog.sameSession) {
                 const desk = form.dialog.desk
                 form.dialog.close()
-                desk.select(session)
+                if (session)
+                    desk.select(session)
             }
         }
     }

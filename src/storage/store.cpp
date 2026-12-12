@@ -1,5 +1,6 @@
 #include "store.h"
 #include <QDateTime>
+#include <QFileInfo>
 #include <QScopeGuard>
 #include <QSqlError>
 #include <QSqlRecord>
@@ -198,6 +199,20 @@ qint64 Store::createWorkspace(qint64 project, const QString &agent, const QStrin
     qint64 first = 0;
     const bool ok = transaction([&] { first = insertWorkspace(project, title, agent, directory, now()); });
     return ok ? first : 0;
+}
+
+qint64 Store::registerWorktree(const QString &source, const QString &directory) {
+    qint64 tab = 0;
+    // Resolve the directory captured by the Git job, including archived
+    // workspaces. The selected tab may have changed by the time we retry.
+    const bool ok = transaction([&] {
+        auto origin = query("SELECT w.project FROM workspaces w JOIN projects p ON p.id=w.project"
+                            " WHERE COALESCE(NULLIF(w.directory,''),p.path)=? LIMIT 1", {source});
+        if (origin.next())
+            tab = insertWorkspace(origin.value(0).toLongLong(), QFileInfo(directory).fileName(),
+                                  "Codex", directory, now());
+    }, false); // The workbench reports the recovery path and retries this transaction.
+    return ok ? tab : 0;
 }
 
 qint64 Store::addTab(qint64 workspace, const QString &agent) {

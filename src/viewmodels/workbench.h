@@ -74,7 +74,8 @@ signals:
     void navigationChanged();
     void changesChanged();
     void selected();
-    void worktreeAdded(qint64 session);
+    // Zero means Git succeeded but registering the workspace is pending.
+    void worktreeFinished(qint64 session);
     void notice(const QString &text);
 
 private:
@@ -82,6 +83,8 @@ private:
     void refreshNavigation();
     bool persistDraft();
     void worktreeCreated(const QString &directory, const QString &source);
+    void retryWorktrees();
+    void reportPendingWorktree(const QString &path);
     QString relativeTime(qint64 stamp) const;
     QVariantMap describe(QVariantMap row) const;
     QString directory() const;
@@ -91,6 +94,8 @@ private:
     Repository repo;
     FileTree tree;
     QHash<qint64, Command *> commands;
+    QMap<QString, QString> pendingWorktrees; // Created directory -> original workspace directory.
+    QTimer worktreeTimer;
     QTimer draftTimer;
     QTimer dateTimer;
     qint64 active = 0;
