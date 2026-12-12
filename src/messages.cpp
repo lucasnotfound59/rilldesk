@@ -1,11 +1,11 @@
 #include "messages.h"
 #include <QDateTime>
 
-enum Role { Kind = Qt::UserRole + 1, Body, Details, State, Stamp, Heading };
+enum Role { Kind = Qt::UserRole + 1, Body, Details, State, Stamp, Matched };
 
 QHash<int, QByteArray> Messages::roleNames() const {
     return {{Kind, "kind"}, {Body, "body"}, {Details, "details"}, {State, "statusText"},
-            {Stamp, "stamp"}, {Heading, "heading"}};
+            {Stamp, "stamp"}, {Matched, "matched"}};
 }
 
 int Messages::rowCount(const QModelIndex &parent) const {
@@ -22,27 +22,40 @@ QVariant Messages::data(const QModelIndex &index, int role) const {
     case Details: return msg.details;
     case State: return msg.state;
     case Stamp: return QDateTime::fromMSecsSinceEpoch(msg.time).toString("HH:mm");
-    case Heading: return index.row() == 0 || rows.at(index.row() - 1).kind == "user";
+    case Matched: return index.row() == match;
     default: return {};
     }
 }
 
-QList<Message> Messages::page(qint64 before) {
+QList<Message> Messages::page(qint64 edge, bool forward) {
     constexpr int pageSize = 80;
-    auto result = store.history(selected, before, pageSize + 1);
-    more = result.size() > pageSize;
+    auto result = store.history(selected, edge, pageSize + 1, forward);
+    const bool more = result.size() > pageSize;
+    if (forward)
+        after = more;
+    else
+        before = more;
     if (more)
-        result.removeFirst();
-    emit earlierChanged();
+        result.removeAt(forward ? result.size() - 1 : 0);
     return result;
 }
 
-void Messages::select(qint64 session) {
+void Messages::select(qint64 session, qint64 message) {
     beginResetModel();
     selected = session;
-    rows = page(0);
+    match = -1;
+    after = false;
+    rows = page(message ? message + 1 : 0, false);
+    if (message && !rows.isEmpty() && rows.last().id == message) {
+        match = rows.size() - 1;
+        rows.append(page(message, true));
+    } else if (message) {
+        rows = page(0, false);
+    }
     endResetModel();
-    emit tailChanged();
+    emit windowChanged();
+    if (match < 0)
+        emit tailChanged();
 }
 
 void Messages::retranslate() {
@@ -58,19 +71,35 @@ void Messages::retranslate() {
 }
 
 int Messages::earlier() {
-    if (!more || rows.isEmpty())
+    if (!before || rows.isEmpty())
         return 0;
-    const auto items = page(rows.first().id);
-    if (items.isEmpty())
-        return 0;
-    beginInsertRows({}, 0, items.size() - 1);
-    rows = items + rows;
-    endInsertRows();
-    emit dataChanged(index(items.size()), index(items.size()), {Heading});
+    const auto items = page(rows.first().id, false);
+    if (!items.isEmpty()) {
+        beginInsertRows({}, 0, items.size() - 1);
+        rows = items + rows;
+        if (match >= 0)
+            match += items.size();
+        endInsertRows();
+    }
+    emit windowChanged();
     return items.size();
 }
 
+void Messages::later() {
+    if (!after || rows.isEmpty())
+        return;
+    const auto items = page(rows.last().id, true);
+    if (!items.isEmpty()) {
+        beginInsertRows({}, rows.size(), rows.size() + items.size() - 1);
+        rows.append(items);
+        endInsertRows();
+    }
+    emit windowChanged();
+}
+
 void Messages::append(const Message &msg) {
+    if (after)
+        return;
     beginInsertRows({}, rows.size(), rows.size());
     rows.append(msg);
     endInsertRows();
@@ -79,7 +108,7 @@ void Messages::append(const Message &msg) {
 
 void Messages::change(const Message &msg) {
     for (int i = rows.size() - 1; i >= 0; --i) {
-        if (rows[i].id == msg.id) {
+        if (rows.at(i).id == msg.id) {
             rows[i] = msg;
             emit dataChanged(index(i), index(i), {Body, Details, State});
             emit tailChanged();

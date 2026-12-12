@@ -24,7 +24,13 @@ Item {
     }
     Connections {
         target: chat.desk
-        function onSelected() { thread.follow = true; chat.queueEnd() }
+        function onSelected() {
+            thread.follow = chat.desk.messages.matchRow < 0
+            if (thread.follow)
+                chat.queueEnd()
+            else
+                Qt.callLater(thread.focusMatch)
+        }
     }
     ColumnLayout {
         anchors.fill: parent
@@ -36,6 +42,13 @@ Item {
                 id: thread
                 objectName: "conversation"
                 property bool follow: true
+                function focusMatch() {
+                    const row = chat.desk.messages.matchRow
+                    if (row >= 0) {
+                        forceLayout()
+                        positionViewAtIndex(row, ListView.Center)
+                    }
+                }
                 function end() {
                     if (follow) {
                         forceLayout()
@@ -54,7 +67,7 @@ Item {
                 onContentHeightChanged: chat.queueEnd()
                 onHeightChanged: chat.queueEnd()
                 onMovementStarted: follow = false
-                onMovementEnded: follow = atYEnd
+                onMovementEnded: follow = atYEnd && !chat.desk.messages.hasLater
                 header: Item {
                     width: thread.width
                     height: chat.desk.messages.hasEarlier ? 53 : 13
@@ -78,10 +91,17 @@ Item {
                 }
                 footer: Item {
                     width: thread.width
-                    height: chat.current.busy && !chat.current.waiting ? 42 : 13
+                    height: chat.desk.messages.hasLater ? 60 : chat.current.busy && !chat.current.waiting ? 42 : 13
+                    ActionButton {
+                        visible: chat.desk.messages.hasLater
+                        anchors.centerIn: parent
+                        text: qsTr("加载后续消息")
+                        glyph: "chevron-down"
+                        onClicked: chat.desk.messages.later()
+                    }
                     Row {
                         x: chat.gutter; y: 7; spacing: 9
-                        visible: chat.current.busy && !chat.current.waiting
+                        visible: chat.current.busy && !chat.current.waiting && !chat.desk.messages.hasLater
                         Glyph {
                             name: "loader-circle"
                             size: 15
@@ -128,15 +148,21 @@ Item {
                 }
             }
             ActionButton {
-                visible: !thread.follow && !thread.atYEnd
-                anchors.horizontalCenter: parent.horizontalCenter
+                visible: chat.desk.messages.hasLater || !thread.follow && !thread.atYEnd
+                anchors.right: parent.right
+                anchors.rightMargin: chat.gutter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 10
                 variant: "outline"
                 glyph: "arrow-down"
                 radius: 16
                 tip: qsTr("回到最新消息")
-                onClicked: { thread.follow = true; thread.end() }
+                onClicked: {
+                    thread.follow = true
+                    if (chat.desk.messages.hasLater)
+                        chat.desk.messages.latest()
+                    thread.end()
+                }
             }
         }
         ApprovalCard {

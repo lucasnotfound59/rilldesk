@@ -53,7 +53,7 @@ add_library(relay_core STATIC
     src/jsonrpcagent.h src/jsonrpcagent.cpp
     src/pi.h src/pi.cpp
     src/acp.h src/acp.cpp
-    src/store.cpp src/store.h src/examples.cpp
+    src/store.cpp src/store.h src/examples.cpp src/history.cpp
     src/language.cpp src/language.h
     src/conversations.cpp src/conversations.h
     src/sessiondiff.cpp src/sessiondiff.h

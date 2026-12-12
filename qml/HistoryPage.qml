@@ -8,18 +8,35 @@ ColumnLayout {
     required property var dialog
     readonly property var desk: dialog.shell.desk
     property var results: []
+    property bool waiting: false
+    property bool enter: false
     spacing: 10
     function choose(index) {
         const selected = results[index]
         if (selected) {
             dialog.close()
-            desk.select(selected.id)
+            desk.select(selected.id, selected.matchId || 0)
         }
     }
     function refresh() {
-        results = desk.history(term.text)
-        list.currentIndex = 0
-        list.positionViewAtBeginning()
+        timer.stop()
+        waiting = true
+        desk.searchHistory(term.text)
+    }
+    Connections {
+        target: page.desk
+        function onHistoryReady(results) {
+            if (timer.running)
+                return
+            page.results = results
+            page.waiting = false
+            list.currentIndex = 0
+            list.positionViewAtBeginning()
+            if (page.enter) {
+                page.enter = false
+                page.choose(list.currentIndex)
+            }
+        }
     }
     Timer { id: timer; interval: 160; onTriggered: page.refresh() }
     Component.onCompleted: { refresh(); term.forceActiveFocus() }
@@ -32,11 +49,14 @@ ColumnLayout {
         objectName: "search"
         Layout.fillWidth: true
         placeholderText: qsTr("搜索工作区、智能体或消息正文")
-        onTextEdited: timer.restart()
+        onTextEdited: { page.waiting = true; page.enter = false; timer.restart() }
         onAccepted: {
-            if (timer.running)
-                page.refresh()
-            page.choose(list.currentIndex)
+            if (page.waiting) {
+                page.enter = true
+                if (timer.running)
+                    page.refresh()
+            } else
+                page.choose(list.currentIndex)
         }
         Keys.onDownPressed: list.incrementCurrentIndex()
         Keys.onUpPressed: list.decrementCurrentIndex()
@@ -46,18 +66,19 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(386, page.dialog.shell.height - 222)
         boundsBehavior: Flickable.StopAtBounds
-        model: page.results
+        model: page.waiting ? [] : page.results
         clip: true
         ScrollBar.vertical: ScrollBar { width: 8 }
-        LabelText { visible: !list.count; text: qsTr("没有匹配的会话"); anchors.centerIn: parent; color: T.muted }
+        LabelText { visible: !list.count; text: page.waiting ? qsTr("搜索中…") : qsTr("没有匹配的会话"); anchors.centerIn: parent; color: T.muted }
         delegate: AbstractButton {
             id: row
             required property var modelData
             required property int index
             width: list.width - 6
-            height: 53
+            height: modelData.excerpt ? 72 : 53
             hoverEnabled: true
             padding: 9
+            objectName: "history_" + index
             Accessible.name: modelData.title
             onClicked: page.choose(index)
             background: Rectangle {
@@ -75,6 +96,14 @@ ColumnLayout {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         size: 14
+                    }
+                    LabelText {
+                        visible: !!text
+                        text: row.modelData.excerpt || ""
+                        color: T.body
+                        size: 12
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
                     }
                     LabelText {
                         Layout.fillWidth: true

@@ -315,6 +315,8 @@ Rectangle {
             clip: true
             delegate: AbstractButton {
                 id: option
+                focusPolicy: Qt.NoFocus
+                objectName: "suggestion_" + index
                 required property var modelData
                 required property int index
                 width: options.width

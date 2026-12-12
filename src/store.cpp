@@ -4,6 +4,8 @@
 #include <QSqlRecord>
 #include <QUuid>
 #include <stdexcept>
+#include <limits>
+#include <algorithm>
 
 namespace {
 qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
@@ -37,6 +39,8 @@ Store::Store(const QString &path) {
 Store::~Store() { close(); }
 
 void Store::close() {
+    if (cancellation)
+        cancellation->store(true);
     const auto connection = db.connectionName();
     db.close();
     db = {};
@@ -131,15 +135,8 @@ QVariantList Store::projects() const {
     return rows("SELECT id,name,path,demo FROM projects ORDER BY demo, name COLLATE NOCASE");
 }
 
-QVariantList Store::sessions(const QString &search) const {
-    const auto order = " ORDER BY s.updated DESC,s.id ASC";
-    if (search.isEmpty())
-        return rows(sessionColumns + sessionTables + order);
-    // The text is a literal substring, including user-entered SQL wildcard characters.
-    return rows(sessionColumns + sessionTables +
-                " WHERE instr(lower(COALESCE(w.title,'') || ' ' || p.name || ' ' || s.agent),lower(?))>0"
-                " OR EXISTS (SELECT 1 FROM messages m WHERE m.session=s.id AND instr(lower(m.body),lower(?))>0)"
-                + order + " LIMIT 200", {search, search});
+QVariantList Store::sessions() const {
+    return rows(sessionColumns + sessionTables + " ORDER BY s.updated DESC,s.id ASC");
 }
 
 QVariantMap Store::session(qint64 id) const {
@@ -287,6 +284,7 @@ void Store::endTurn(qint64 session, bool succeeded) {
         query("UPDATE workspaces SET status='review' WHERE status='open' AND id="
               "(SELECT workspace FROM sessions WHERE id=?)", {session});
 }
+
 Message Store::addMessage(qint64 session, const QString &kind, const QString &body, const QString &details,
                           const QString &state, qint64 time) {
     if (!time)
@@ -301,15 +299,20 @@ void Store::updateMessage(const Message &msg) {
           {msg.body, msg.details, msg.state, msg.id});
 }
 
-QList<Message> Store::history(qint64 session, qint64 before, int count) const {
-    auto q = query("SELECT id,kind,body,details,state,time,sample FROM messages WHERE session=?"
-                   " AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?", {session, before, before, count});
+QList<Message> Store::history(qint64 session, qint64 edge, int count, bool after) const {
+    const QString sql = "SELECT id,kind,body,details,state,time,sample FROM messages WHERE session=?";
+    const auto order = after ? " AND id>? ORDER BY id ASC LIMIT ?" : " AND id<? ORDER BY id DESC LIMIT ?";
+    if (!edge && !after)
+        edge = std::numeric_limits<qint64>::max();
+    auto q = query(sql + order, {session, edge, count});
     QList<Message> result;
     while (q.next()) {
         const QString body = q.value(6).toBool() ? tr(q.value(2).toString().toUtf8().constData())
                                                 : q.value(2).toString();
-        result.prepend({q.value(0).toLongLong(), q.value(1).toString(), body,
+        result.append({q.value(0).toLongLong(), q.value(1).toString(), body,
                         q.value(3).toString(), q.value(4).toString(), q.value(5).toLongLong()});
     }
+    if (!after)
+        std::reverse(result.begin(), result.end());
     return result;
 }

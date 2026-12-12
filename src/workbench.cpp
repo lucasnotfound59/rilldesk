@@ -13,6 +13,13 @@ Workbench::Workbench(const QString &database, QObject *parent)
     connect(&store, &Store::failure, this, [this](const QString &reason) {
         emit notice(tr("无法访问本地历史记录。%1").arg(reason));
     }, Qt::QueuedConnection);
+    connect(&store, &Store::historyReady, this, [this](const QVariantList &rows) {
+        QVariantList results;
+        results.reserve(rows.size());
+        for (const auto &row : rows)
+            results.append(describe(row.toMap()));
+        emit historyReady(results);
+    });
     draftTimer.setSingleShot(true);
     connect(&draftTimer, &QTimer::timeout, this, &Workbench::persistDraft);
     connect(&dateTimer, &QTimer::timeout, this, &Workbench::refreshNavigation);
@@ -130,13 +137,6 @@ void Workbench::refreshNavigation() {
     emit navigationChanged();
 }
 
-QVariantList Workbench::history(const QString &term) const {
-    QVariantList result;
-    for (const auto &row : store.sessions(term.trimmed()))
-        result.append(describe(row.toMap()));
-    return result;
-}
-
 void Workbench::refresh(qint64 session) {
     if (session == active) {
         record = store.session(active);
@@ -150,7 +150,7 @@ void Workbench::retranslate() {
     refresh(active);
 }
 
-void Workbench::select(qint64 session) {
+void Workbench::select(qint64 session, qint64 match) {
     if (!session)
         return;
     if (!persistDraft())
@@ -188,7 +188,7 @@ void Workbench::select(qint64 session) {
     emit currentChanged();
     refreshNavigation();
     sessionDiff.set(session, store.patch(session));
-    conversations.select(session);
+    conversations.select(session, match);
     emit selected();
 }
 

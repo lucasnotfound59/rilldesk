@@ -41,8 +41,8 @@ public:
     Repository *repository() { return &repo; }
     Command *command() { return commands.value(workspace); }
 
-    Q_INVOKABLE QVariantList history(const QString &term) const;
-    Q_INVOKABLE void select(qint64 session);
+    Q_INVOKABLE void searchHistory(const QString &term) { store.search(term.trimmed()); }
+    Q_INVOKABLE void select(qint64 session, qint64 match = 0);
     Q_INVOKABLE void newWorkspace(qint64 project, const QString &agent = "Codex",
                                   const QString &title = {}, bool reuseDirectory = false);
     Q_INVOKABLE void addTab(const QString &agent);
@@ -67,6 +67,7 @@ public:
 
 signals:
     void currentChanged();
+    void historyReady(const QVariantList &rows);
     void navigationChanged();
     void changesChanged();
     void selected();

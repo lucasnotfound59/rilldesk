@@ -9,6 +9,7 @@ Item {
     required property string body
     required property string details
     required property string statusText
+    required property bool matched
     required property string stamp
     required property var shell
     required property int margin
@@ -22,6 +23,11 @@ Item {
     property bool unfolded: false
     height: prose ? bubble.height + (user ? 25 : 26) : activity.height
 
+    Rectangle {
+        anchors.fill: parent
+        visible: card.matched
+        color: "#fff9e6"
+    }
     HoverHandler { id: hovered }
     Item {
         id: content

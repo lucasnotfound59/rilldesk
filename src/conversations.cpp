@@ -19,10 +19,10 @@ Conversations::~Conversations() {
     }
 }
 
-void Conversations::select(qint64 session) {
+void Conversations::select(qint64 session, qint64 match) {
     flush();
     active = session;
-    timeline.select(active);
+    timeline.select(active, match);
 }
 
 QVariantMap Conversations::approval(qint64 id) const {
@@ -121,6 +121,8 @@ void Conversations::attach(Agent *adapter) {
 }
 
 bool Conversations::start(Agent *adapter, const Turn &turn) {
+    if (timeline.hasLater())
+        timeline.latest();
     const auto prompt = store.beginTurn(active, turn.prompt);
     if (!prompt.id) {
         delete adapter;
@@ -177,6 +179,7 @@ void Conversations::decide(bool accepted) {
 void Conversations::retranslate() {
     for (const auto &run : std::as_const(runs))
         run.adapter->retranslate();
+    flush();
     timeline.retranslate();
 }
 

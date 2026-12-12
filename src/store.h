@@ -4,6 +4,8 @@
 #include <QSqlQuery>
 #include <QVariant>
 #include <functional>
+#include <atomic>
+#include <memory>
 
 struct Message {
     qint64 id = 0;
@@ -23,7 +25,8 @@ public:
     Q_DISABLE_COPY_MOVE(Store)
 
     QVariantList projects() const;
-    QVariantList sessions(const QString &search = {}) const;
+    QVariantList sessions() const;
+    void search(const QString &term);
     QVariantMap session(qint64 id) const;
     qint64 initialSession(qint64 legacySelection) const;
     qint64 openProject(const QString &path, const QString &name);
@@ -48,11 +51,12 @@ public:
     Message addMessage(qint64 session, const QString &kind, const QString &body,
                        const QString &details = {}, const QString &state = {}, qint64 time = 0);
     void updateMessage(const Message &msg);
-    QList<Message> history(qint64 session, qint64 before, int count) const;
+    QList<Message> history(qint64 session, qint64 edge, int count, bool after = false) const;
     static QString demoPatch();
 
 signals:
     void failure(const QString &reason) const;
+    void historyReady(const QVariantList &results);
 
 private:
     QSqlQuery query(const QString &sql, const QVariantList &values = {}) const;
@@ -68,4 +72,5 @@ private:
     QSqlDatabase db;
     bool ready = false;
     bool inTransaction = false;
+    std::shared_ptr<std::atomic_bool> cancellation;
 };

@@ -133,6 +133,10 @@
         <translation>Load earlier messages</translation>
     </message>
     <message>
+        <source>加载后续消息</source>
+        <translation>Load newer messages</translation>
+    </message>
+    <message>
         <source>正在停止…</source>
         <translation>Stopping…</translation>
     </message>
@@ -573,6 +577,10 @@ To work with a local agent, add a project and check your configuration in Settin
     <message>
         <source>没有匹配的会话</source>
         <translation>No matching sessions</translation>
+    </message>
+    <message>
+        <source>搜索中…</source>
+        <translation>Searching…</translation>
     </message>
     <message>
         <source>已归档</source>

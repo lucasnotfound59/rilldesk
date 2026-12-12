@@ -176,6 +176,52 @@ private slots:
         }
     }
 
+    void searchAroundMessage() {
+        Language language(false, "en");
+        const auto db = workspace.filePath("search.sqlite");
+        {
+            Store seed(db);
+            const auto tab = seed.createWorkspace(1, "Codex", "Large session");
+            for (int i = 0; i < 420; ++i)
+                seed.addMessage(tab, "assistant", i == 181 ? QString("needle 黄色 Ω") : QString::number(i));
+        }
+        Workbench desk(db);
+        QSignalSpy results(&desk, &Workbench::historyReady);
+        desk.searchHistory("never-matches");
+        desk.searchHistory("NEEDLE 黄色 ω");
+        QTRY_COMPARE(results.size(), 1);
+        const auto matches = results.takeFirst().first().toList();
+        QCOMPARE(matches.size(), 1);
+        const auto row = matches.first().toMap();
+        QCOMPARE(row["excerpt"].toString(), "needle 黄色 Ω");
+        desk.select(row["id"].toLongLong(), row["matchId"].toLongLong());
+        auto *messages = desk.messages();
+        QCOMPARE(messages->rowCount(), 160);
+        QVERIFY(messages->hasEarlier());
+        QVERIFY(messages->hasLater());
+        QCOMPARE(field(messages, messages->matchRow(), "body"), "needle 黄色 Ω");
+        language.setChoice("zh_CN");
+        desk.retranslate();
+        QCOMPARE(field(messages, messages->matchRow(), "body"), "needle 黄色 Ω");
+        while (messages->hasEarlier())
+            QVERIFY(messages->earlier() > 0);
+        QCOMPARE(messages->matchRow(), 181);
+        while (messages->hasLater())
+            messages->later();
+        QCOMPARE(messages->rowCount(), 420);
+        QCOMPARE(field(messages, 419, "body"), "419");
+        messages->latest();
+        QCOMPARE(messages->rowCount(), 80);
+        QCOMPARE(messages->matchRow(), -1);
+        desk.searchHistory("快速输入时");
+        QTRY_COMPARE(results.size(), 1);
+        QCOMPARE(results.takeFirst().first().toList().size(), 1);
+        language.setChoice("en");
+        desk.searchHistory("an older response");
+        QTRY_COMPARE(results.size(), 1);
+        QCOMPARE(results.takeFirst().first().toList().size(), 1);
+    }
+
     void lockedDatabase() {
         const auto path = workspace.filePath("busy.sqlite");
         Workbench desk(path);
@@ -240,8 +286,13 @@ private slots:
             desk.markDone(true);
             desk.archive();
             QVERIFY(desk.current()["id"].toLongLong() != sid);
-            QCOMPARE(desk.history("%_").size(), 1);
-            const auto item = desk.history("CHECK-hidden").first().toMap();
+            QSignalSpy results(&desk, &Workbench::historyReady);
+            desk.searchHistory("%_");
+            QTRY_COMPARE(results.size(), 1);
+            QCOMPARE(results.takeFirst().first().toList().size(), 1);
+            desk.searchHistory("CHECK-hidden");
+            QTRY_COMPARE(results.size(), 1);
+            const auto item = results.takeFirst().first().toList().first().toMap();
             QVERIFY(item["closed"].toBool());
             QVERIFY(item["archived"].toBool());
             desk.select(sid);
@@ -451,6 +502,13 @@ private slots:
         QTRY_COMPARE(desk.messages()->rowCount(), 0);
         QCOMPARE(desk.current()["agent"].toString(), "Pi");
         QVERIFY(click(win, "editor"));
+        QTest::keyClick(win, Qt::Key_Slash);
+        QTRY_VERIFY(findItem(root, "suggestion_0"));
+        QVERIFY(click(win, "suggestion_0"));
+        QTRY_VERIFY(findItem(root, "workspaceName"));
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!findItem(root, "workspaceName"));
+        QVERIFY(click(win, "editor"));
         QTest::keyClick(win, Qt::Key_A);
         QTest::keyClick(win, Qt::Key_Return, Qt::ShiftModifier);
         QTest::keyClick(win, Qt::Key_B);
@@ -463,6 +521,14 @@ private slots:
         QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
         QTRY_VERIFY(findItem(root, "search") && findItem(root, "search")->hasActiveFocus());
         QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!findItem(root, "search"));
+        QTest::keyClick(win, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(findItem(root, "search") && findItem(root, "search")->hasActiveFocus());
+        for (const auto key : {Qt::Key_3, Qt::Key_0, Qt::Key_0})
+            QTest::keyClick(win, key);
+        QTest::keyClick(win, Qt::Key_Return);
+        QTRY_VERIFY(desk.messages()->matchRow() >= 0);
+        QVERIFY(field(desk.messages(), desk.messages()->matchRow(), "body").contains("300"));
         QTRY_VERIFY(!findItem(root, "search"));
         QVERIFY(click(win, "newWorkspace"));
         QTRY_VERIFY(findItem(root, "workspaceName"));
