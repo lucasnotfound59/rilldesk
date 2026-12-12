@@ -18,11 +18,17 @@ void options(QCommandLineParser &parser) {
 }
 
 int main(int argc, char **argv) {
+    QCoreApplication::setOrganizationName("Relay");
+    QCoreApplication::setApplicationName("Relay");
+    QCoreApplication::setApplicationVersion(RELAY_VERSION);
+#ifdef Q_OS_LINUX
+    // Qt registers with the portal during construction. A portable copy has
+    // no installed desktop entry for the portal to look up.
+    if (!QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+                                "applications/dev.relay.workbench.desktop").isEmpty())
+        QGuiApplication::setDesktopFileName("dev.relay.workbench");
+#endif
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("Relay");
-    app.setApplicationName("Relay");
-    app.setApplicationVersion(RELAY_VERSION);
-    app.setDesktopFileName("dev.relay.workbench");
 
     // Resolve the locale before Qt formats help and parse errors.
     QCommandLineParser probe;
