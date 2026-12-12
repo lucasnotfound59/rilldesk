@@ -23,6 +23,7 @@ Item {
     Connections {
         target: chat.desk.messages
         function onTailChanged() { chat.queueEnd() }
+        function onLatestLoaded() { thread.followLatest() }
     }
     Connections {
         target: chat.desk
@@ -50,6 +51,10 @@ Item {
                         forceLayout()
                         positionViewAtIndex(row, ListView.Center)
                     }
+                }
+                function followLatest() {
+                    follow = true
+                    chat.queueEnd()
                 }
                 function end() {
                     if (follow) {
@@ -151,6 +156,7 @@ Item {
                 }
             }
             ActionButton {
+                objectName: "jumpLatest"
                 visible: chat.desk.messages.hasLater || !thread.follow && !thread.atYEnd
                 anchors.right: parent.right
                 anchors.rightMargin: chat.gutter
@@ -161,10 +167,10 @@ Item {
                 radius: 16
                 tip: qsTr("回到最新消息")
                 onClicked: {
-                    thread.follow = true
                     if (chat.desk.messages.hasLater)
                         chat.desk.messages.latest()
-                    thread.end()
+                    else
+                        thread.followLatest()
                 }
             }
         }

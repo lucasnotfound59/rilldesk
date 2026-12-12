@@ -455,15 +455,58 @@ private slots:
         QCOMPARE(messages->earlier(), 0);
         messages->later();
         QVERIFY(messages->hasEarlier() && messages->hasLater());
+        QSignalSpy loaded(messages, &Messages::latestLoaded);
         messages->latest();
+        QVERIFY(loaded.isEmpty());
         QCOMPARE(messages->rowCount(), count);
         QCOMPARE(field(messages, messages->matchRow(), "body"), "90");
         QVERIFY(messages->hasEarlier() && messages->hasLater());
         QVERIFY(lock.exec("ROLLBACK"));
         QTRY_VERIFY(!run.busy(id));
         QTRY_VERIFY(!messages->hasLater());
+        QCOMPARE(loaded.size(), 1);
         QCOMPARE(field(messages, messages->rowCount() - 1, "body"), "final reply");
         QCOMPARE(store.history(id, 0, 1).last().body, "final reply");
+    }
+
+    void blockedJumpKeepsViewport() {
+        const auto path = workspace.filePath("jump.sqlite");
+        Language language(false, "en");
+        Store store(path);
+        const auto tab = store.createWorkspace(1, "Codex", "seek");
+        const auto hit = store.addMessage(tab, "user", "find me").id;
+        for (int i = 0; i < 140; ++i)
+            store.addMessage(tab, "user", QString::number(i));
+        Workbench desk(path);
+        QQmlApplicationEngine engine;
+        loadUi(engine, desk, language);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        window->resize(1400, 900);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        desk.select(tab, hit);
+        auto *view = findItem(window->contentItem(), "conversation");
+        QVERIFY(view);
+        QTRY_VERIFY(view->property("atYBeginning").toBool() && !view->property("follow").toBool());
+        window->grabWindow();
+        const auto position = view->property("contentY").toDouble();
+        const auto cleanup = qScopeGuard([] { QSqlDatabase::removeDatabase("jump-lock"); });
+        auto other = QSqlDatabase::addDatabase("QSQLITE", "jump-lock");
+        other.setDatabaseName(path);
+        QVERIFY(other.open());
+        QSqlQuery lock(other);
+        QVERIFY(lock.exec("BEGIN EXCLUSIVE"));
+        QVERIFY(click(window, "jumpLatest"));
+        QVERIFY(lock.exec("ROLLBACK"));
+        window->grabWindow();
+        QVERIFY(!view->property("follow").toBool());
+        QVERIFY(qAbs(view->property("contentY").toDouble() - position) < 0.5);
+        QCOMPARE(desk.messages()->matchRow(), 0);
+        QVERIFY(desk.messages()->hasLater());
+        QVERIFY(click(window, "jumpLatest"));
+        QTRY_VERIFY(view->property("follow").toBool() && view->property("atYEnd").toBool());
+        QVERIFY(!desk.messages()->hasLater());
+        QCOMPARE(desk.messages()->matchRow(), -1);
     }
 
     void closeWithIdleDraft() {

@@ -78,6 +78,12 @@ void Messages::select(qint64 session, qint64 message, int position) {
         emit tailChanged();
 }
 
+void Messages::latest() {
+    select(selected);
+    if (!pendingLatest)
+        emit latestLoaded();
+}
+
 void Messages::retryLatest() {
     if (pendingLatest)
         latest();

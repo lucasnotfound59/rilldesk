@@ -26,11 +26,12 @@ public:
     void assigned(qint64 temporary, qint64 durable);
     Q_INVOKABLE int earlier();
     Q_INVOKABLE void later();
-    Q_INVOKABLE void latest() { select(selected); }
+    Q_INVOKABLE void latest();
 
 signals:
     void windowChanged();
     void tailChanged();
+    void latestLoaded();
 
 private:
     struct Page {
