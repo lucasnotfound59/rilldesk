@@ -132,7 +132,8 @@ void Codex::itemChanged(const Object &item, bool done) {
             changePaths.remove(id);
         else
             changePaths.insert(id, paths.join('\n'));
-        emit activity(id, "edit", tr("编辑 %1 个文件").arg(paths.size()), paths.join('\n'), state);
+        const auto label = paths.size() == 1 ? paths.first() : tr("%1 个文件").arg(paths.size());
+        emit activity(id, "edit", label, paths.join('\n'), state);
     } else if (type == "webSearch") {
         emit activity(id, "search", tr("搜索"), item["query"].toString(), state);
     } else if (type == "mcpToolCall" || type == "dynamicToolCall" || type == "collabAgentToolCall") {

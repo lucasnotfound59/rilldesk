@@ -11,7 +11,7 @@ namespace {
 qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 
 const QString sessionColumns =
-    "SELECT s.id, s.project, s.workspace, s.agent, s.updated, s.examplePending, s.closed,"
+    "SELECT s.id, s.project, s.workspace, s.agent, s.updated, s.examplePending, s.closed, s.model,"
     " w.title, w.sampleTitle, w.status, w.pinned, w.archived, w.selected, w.directory,"
     " p.demo, p.name, COALESCE(NULLIF(w.directory, ''), p.path) AS path ";
 const QString sessionTables =
@@ -140,7 +140,7 @@ QVariantList Store::sessions() const {
 }
 
 QVariantMap Store::session(qint64 id) const {
-    auto result = rows(sessionColumns + ", s.draft, s.thread, s.model, s.effort, s.writable"
+    auto result = rows(sessionColumns + ", s.draft, s.thread, s.effort, s.writable"
                        + sessionTables + " WHERE s.id=?", {id});
     return result.value(0).toMap();
 }

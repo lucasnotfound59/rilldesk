@@ -157,14 +157,17 @@ ApplicationWindow {
     onNarrowChanged: sideOpen = !narrow
     onCompactChanged: reviewOpen = !compact
     Component.onCompleted: previousWorkspace = current.workspace
+    property string inactivePath: ""
     onActiveChanged: {
-        if (active && !demo && !repo.busy)
-            refreshTimer.restart()
-    }
-    Timer {
-        id: refreshTimer
-        interval: 350
-        onTriggered: if (root.active && !root.demo && !root.repo.busy) root.repo.refresh()
+        if (!active) {
+            inactivePath = demo || modalOpen ? "" : current.path
+            return
+        }
+        // Opening a new project already starts its own scan. A delayed second
+        // scan can disable stage/commit buttons just as the user clicks them.
+        if (inactivePath && current.path === inactivePath && !modalOpen && !repo.busy)
+            repo.refresh()
+        inactivePath = ""
     }
     Connections {
         target: root.desk

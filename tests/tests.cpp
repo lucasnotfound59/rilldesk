@@ -273,6 +273,7 @@ private slots:
             desk.addTab("ACP");
             desk.configure("example", true, "high");
             QCOMPARE(desk.tabs().size(), 2);
+            QCOMPARE(desk.tabs().last().toMap()["model"].toString(), "example");
             desk.saveDraft("other");
             const auto acp = desk.current()["id"].toLongLong();
             desk.closeTab(acp);

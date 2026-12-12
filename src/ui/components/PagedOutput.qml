@@ -19,6 +19,10 @@ Rectangle {
                               : follow ? count - 1 : Math.floor(matchOffset / pageSize)))
     readonly property string pageText: count === 1 ? source : source.slice(boundary(page), boundary(page + 1))
     signal copyRequested()
+    onFollowChanged: {
+        if (!follow && selected < 0)
+            selected = count - 1
+    }
     implicitHeight: Math.min(maximum, Math.max(62, output.contentHeightHint + 32))
     radius: 9
     color: T.inset

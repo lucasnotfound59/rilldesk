@@ -200,8 +200,8 @@
         <translation>Codex request failed.</translation>
     </message>
     <message>
-        <source>编辑 %1 个文件</source>
-        <translation>Files edited · %1</translation>
+        <source>%1 个文件</source>
+        <translation>%1 files</translation>
     </message>
     <message>
         <source>搜索</source>

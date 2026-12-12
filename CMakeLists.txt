@@ -33,7 +33,7 @@ target_link_libraries(relay_ui PUBLIC relay_app relay_core Qt6::Quick Qt6::Quick
 target_link_libraries(relay PRIVATE relay_ui)
 qt_add_translations(TARGETS relay_ui
     TS_FILES i18n/relay_en.ts
-    SOURCE_TARGETS relay_transport relay_agents relay_storage relay_models relay_core relay_app relay_ui relay
+    SOURCE_TARGETS relay_rendering relay_transport relay_agents relay_storage relay_models relay_core relay_app relay_ui relay
     SOURCES ${ui_files}
     LRELEASE_OPTIONS -nounfinished
     LUPDATE_OPTIONS -locations none -no-obsolete -source-language zh_CN
