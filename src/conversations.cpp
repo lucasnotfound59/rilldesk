@@ -120,10 +120,16 @@ void Conversations::attach(Agent *adapter) {
     emit changed(session);
 }
 
-void Conversations::start(Agent *adapter, const Turn &turn) {
-    append(active, store.beginTurn(active, turn.prompt));
+bool Conversations::start(Agent *adapter, const Turn &turn) {
+    const auto prompt = store.beginTurn(active, turn.prompt);
+    if (!prompt.id) {
+        delete adapter;
+        return false;
+    }
+    append(active, prompt);
     attach(adapter);
     adapter->start(turn);
+    return true;
 }
 
 void Conversations::complete(qint64 session, const QString &error, bool stopped) {

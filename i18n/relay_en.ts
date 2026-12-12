@@ -1298,6 +1298,10 @@ const page = await list({ limit: 20, after: cursor });
 <context>
     <name>Workbench</name>
     <message>
+        <source>无法访问本地历史记录。%1</source>
+        <translation>Could not access local history. %1</translation>
+    </message>
+    <message>
         <source>刚刚</source>
         <translation>now</translation>
     </message>

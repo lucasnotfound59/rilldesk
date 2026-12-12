@@ -18,7 +18,7 @@ public:
     bool stopping(qint64 id) const { return runs.value(id).stopping; }
     bool anyRunning() const { return !runs.isEmpty(); }
     QVariantMap approval(qint64 id) const;
-    void start(Agent *adapter, const Turn &turn);
+    bool start(Agent *adapter, const Turn &turn);
     void decide(bool accepted);
     void stop();
     void stopAll();

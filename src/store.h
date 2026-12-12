@@ -15,8 +15,8 @@ struct Message {
 };
 
 // All identifiers are durable. Closing a tab and archiving a workspace never delete a message.
-class Store {
-    Q_DECLARE_TR_FUNCTIONS(Store)
+class Store : public QObject {
+    Q_OBJECT
 public:
     explicit Store(const QString &path);
     ~Store();
@@ -30,14 +30,14 @@ public:
     qint64 createWorkspace(qint64 project, const QString &agent, const QString &title = {},
                            const QString &directory = {});
     qint64 addTab(qint64 workspace, const QString &agent);
-    void select(qint64 session);
+    bool select(qint64 session);
     qint64 closeTab(qint64 session);
     void rename(qint64 workspace, const QString &title);
     void pin(qint64 workspace, bool pinned);
     void setStatus(qint64 workspace, const QString &status);
-    void archive(qint64 workspace, bool archived);
+    bool archive(qint64 workspace, bool archived);
 
-    void saveDraft(qint64 session, const QString &text);
+    bool saveDraft(qint64 session, const QString &text);
     void configure(qint64 session, const QString &model, const QString &effort, bool writable);
     void setThread(qint64 session, const QString &thread);
     void setPatch(qint64 session, const QString &patch);
@@ -51,10 +51,13 @@ public:
     QList<Message> history(qint64 session, qint64 before, int count) const;
     static QString demoPatch();
 
+signals:
+    void failure(const QString &reason) const;
+
 private:
     QSqlQuery query(const QString &sql, const QVariantList &values = {}) const;
     QVariantList rows(const QString &sql, const QVariantList &values = {}) const;
-    void transaction(const std::function<void()> &operation);
+    bool transaction(const std::function<void()> &operation);
     void migrate();
     qint64 addProject(const QString &name, const QString &path, bool demo);
     qint64 insertWorkspace(qint64 project, const QString &title, const QString &agent,
@@ -63,4 +66,6 @@ private:
     void examples();
     void close();
     QSqlDatabase db;
+    bool ready = false;
+    bool inTransaction = false;
 };

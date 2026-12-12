@@ -10,6 +10,9 @@
 
 Workbench::Workbench(const QString &database, QObject *parent)
     : QObject(parent), store(database), conversations(store), agents(database != ":memory:") {
+    connect(&store, &Store::failure, this, [this](const QString &reason) {
+        emit notice(tr("无法访问本地历史记录。%1").arg(reason));
+    }, Qt::QueuedConnection);
     draftTimer.setSingleShot(true);
     connect(&draftTimer, &QTimer::timeout, this, &Workbench::persistDraft);
     connect(&dateTimer, &QTimer::timeout, this, &Workbench::refreshNavigation);
@@ -150,11 +153,13 @@ void Workbench::retranslate() {
 void Workbench::select(qint64 session) {
     if (!session)
         return;
-    persistDraft();
+    if (!persistDraft())
+        return;
     auto snapshot = store.session(session);
     if (snapshot.isEmpty())
         return;
-    store.select(session);
+    if (!store.select(session))
+        return;
     active = session;
     const auto previous = workspace;
     workspace = snapshot.value("workspace").toLongLong();
@@ -273,8 +278,8 @@ void Workbench::archive() {
             return;
         }
     }
-    persistDraft();
-    store.archive(workspace, true);
+    if (!persistDraft() || !store.archive(workspace, true))
+        return;
     const auto old = workspace;
     auto next = store.initialSession(0);
     if (!next)
@@ -292,12 +297,14 @@ void Workbench::saveDraft(const QString &text) {
     draftTimer.start(350);
 }
 
-void Workbench::persistDraft() {
+bool Workbench::persistDraft() {
     if (!draftDirty)
-        return;
+        return true;
     draftTimer.stop();
-    store.saveDraft(active, draft);
-    draftDirty = false;
+    draftDirty = !store.saveDraft(active, draft);
+    if (draftDirty)
+        draftTimer.start(2500);
+    return !draftDirty;
 }
 
 void Workbench::configure(const QString &model, bool writable, const QString &effort) {
@@ -325,10 +332,14 @@ bool Workbench::send(const QString &text) {
     }
     const Turn turn{info.value("path").toString(), info.value("thread").toString(), prompt,
                     info.value("model").toString(), writable, info.value("effort").toString()};
+    const auto previousDraft = draft;
     draftTimer.stop();
     draftDirty = false;
     draft.clear();
-    conversations.start(demo ? new Demo(name) : agents.create(name), turn);
+    if (!conversations.start(demo ? new Demo(name) : agents.create(name), turn)) {
+        saveDraft(previousDraft);
+        return false;
+    }
     return true;
 }
 

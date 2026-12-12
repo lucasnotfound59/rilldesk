@@ -2,6 +2,7 @@
 #include "review.h"
 #include "ui.h"
 
+#include <QElapsedTimer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -173,6 +174,40 @@ private slots:
                 desk.stop();
             }
         }
+    }
+
+    void lockedDatabase() {
+        const auto path = workspace.filePath("busy.sqlite");
+        Workbench desk(path);
+        QSignalSpy warnings(&desk, &Workbench::notice);
+        const auto first = desk.current()["id"].toLongLong();
+        const auto count = desk.tabs().size();
+        {
+            auto other = QSqlDatabase::addDatabase("QSQLITE", "lock-holder");
+            other.setDatabaseName(path);
+            QVERIFY(other.open());
+            QSqlQuery lock(other);
+            QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+            QElapsedTimer blocked;
+            blocked.start();
+            desk.addTab("Pi");
+            QVERIFY(blocked.elapsed() < 1000);
+            QCOMPARE(desk.tabs().size(), count);
+            QCOMPARE(desk.current()["id"].toLongLong(), first);
+            desk.saveDraft("keep me");
+            QVERIFY(!desk.send("keep me"));
+            QVERIFY(!desk.anyRunning());
+            desk.select(2);
+            QCOMPARE(desk.current()["id"].toLongLong(), first);
+            QCOMPARE(desk.current()["draft"].toString(), "keep me");
+            QTRY_VERIFY(warnings.count() > 0);
+            QVERIFY(lock.exec("ROLLBACK"));
+        }
+        QSqlDatabase::removeDatabase("lock-holder");
+        desk.select(2);
+        QCOMPARE(desk.current()["id"].toLongLong(), 2);
+        desk.select(first);
+        QCOMPARE(desk.current()["draft"].toString(), "keep me");
     }
 
     void tabHistory() {

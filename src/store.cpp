@@ -25,6 +25,9 @@ Store::Store(const QString &path) {
         query("PRAGMA foreign_keys = ON");
         query("PRAGMA busy_timeout = 3000");
         transaction([this] { migrate(); });
+        // GUI writes should yield quickly if another application owns the database.
+        query("PRAGMA busy_timeout = 75");
+        ready = true;
     } catch (...) {
         close();
         throw;
@@ -42,13 +45,17 @@ void Store::close() {
 
 QSqlQuery Store::query(const QString &sql, const QVariantList &values) const {
     QSqlQuery q(db);
-    if (!q.prepare(sql))
-        throw std::runtime_error(q.lastError().text().toStdString());
-    for (const auto &v : values)
-        q.addBindValue(v);
-    if (!q.exec())
-        throw std::runtime_error(q.lastError().text().toStdString());
-    return q;
+    if (q.prepare(sql)) {
+        for (const auto &v : values)
+            q.addBindValue(v);
+        if (q.exec())
+            return q;
+    }
+    const auto reason = q.lastError().text();
+    if (!ready || inTransaction)
+        throw std::runtime_error(reason.toStdString());
+    emit failure(reason);
+    return QSqlQuery(db);
 }
 
 QVariantList Store::rows(const QString &sql, const QVariantList &values) const {
@@ -66,14 +73,22 @@ QVariantList Store::rows(const QString &sql, const QVariantList &values) const {
     return result;
 }
 
-void Store::transaction(const std::function<void()> &operation) {
-    query("BEGIN IMMEDIATE");
+bool Store::transaction(const std::function<void()> &operation) {
+    Q_ASSERT(!inTransaction);
+    inTransaction = true;
     try {
+        query("BEGIN IMMEDIATE");
         operation();
         query("COMMIT");
-    } catch (...) {
+        inTransaction = false;
+        return true;
+    } catch (const std::runtime_error &error) {
         db.rollback();
-        throw;
+        inTransaction = false;
+        if (!ready)
+            throw;
+        emit failure(QString::fromUtf8(error.what()));
+        return false;
     }
 }
 
@@ -154,12 +169,12 @@ qint64 Store::openProject(const QString &path, const QString &name) {
     if (existing.next())
         return existing.value(0).toLongLong();
     qint64 first = 0;
-    transaction([&] {
+    const bool ok = transaction([&] {
         auto project = query("SELECT id FROM projects WHERE path=?", {path});
         const auto id = project.next() ? project.value(0).toLongLong() : addProject(name, path, false);
         first = insertWorkspace(id, {}, "Codex", {}, now());
     });
-    return first;
+    return ok ? first : 0;
 }
 
 qint64 Store::insertTab(qint64 workspace, const QString &agent, qint64 time) {
@@ -182,18 +197,18 @@ qint64 Store::insertWorkspace(qint64 project, const QString &title, const QStrin
 qint64 Store::createWorkspace(qint64 project, const QString &agent, const QString &title,
                               const QString &directory) {
     qint64 first = 0;
-    transaction([&] { first = insertWorkspace(project, title, agent, directory, now()); });
-    return first;
+    const bool ok = transaction([&] { first = insertWorkspace(project, title, agent, directory, now()); });
+    return ok ? first : 0;
 }
 
 qint64 Store::addTab(qint64 workspace, const QString &agent) {
     qint64 tab = 0;
-    transaction([&] { tab = insertTab(workspace, agent, now()); });
-    return tab;
+    const bool ok = transaction([&] { tab = insertTab(workspace, agent, now()); });
+    return ok ? tab : 0;
 }
 
-void Store::select(qint64 session) {
-    transaction([&] {
+bool Store::select(qint64 session) {
+    return transaction([&] {
         query("UPDATE sessions SET closed=0 WHERE id=? AND closed=1", {session});
         query("UPDATE workspaces SET selected=?,archived=0 WHERE id=(SELECT workspace FROM sessions WHERE id=?)",
               {session, session});
@@ -207,11 +222,11 @@ qint64 Store::closeTab(qint64 session) {
     if (!other.next())
         return 0;
     const auto replacement = other.value(0).toLongLong();
-    transaction([&] {
+    const bool ok = transaction([&] {
         query("UPDATE sessions SET closed=1 WHERE id=?", {session});
         query("UPDATE workspaces SET selected=? WHERE id=? AND selected=?", {replacement, other.value(1), session});
     });
-    return replacement;
+    return ok ? replacement : 0;
 }
 
 void Store::pin(qint64 workspace, bool pinned) {
@@ -226,12 +241,12 @@ void Store::setStatus(qint64 workspace, const QString &status) {
     query("UPDATE workspaces SET status=? WHERE id=?", {status, workspace});
 }
 
-void Store::archive(qint64 workspace, bool archived) {
-    query("UPDATE workspaces SET archived=? WHERE id=?", {archived, workspace});
+bool Store::archive(qint64 workspace, bool archived) {
+    return query("UPDATE workspaces SET archived=? WHERE id=?", {archived, workspace}).isActive();
 }
 
-void Store::saveDraft(qint64 session, const QString &text) {
-    query("UPDATE sessions SET draft=? WHERE id=?", {text, session});
+bool Store::saveDraft(qint64 session, const QString &text) {
+    return query("UPDATE sessions SET draft=? WHERE id=?", {text, session}).isActive();
 }
 
 void Store::configure(qint64 session, const QString &model, const QString &effort, bool writable) {
@@ -257,13 +272,13 @@ void Store::resolveExample(qint64 session) {
 
 Message Store::beginTurn(qint64 session, const QString &prompt) {
     Message result;
-    transaction([&] {
+    const bool ok = transaction([&] {
         query("UPDATE workspaces SET status='open',title=COALESCE(NULLIF(title,''),?)"
               " WHERE id=(SELECT workspace FROM sessions WHERE id=?)", {prompt.simplified().left(64), session});
         query("UPDATE sessions SET updated=?,draft=NULL WHERE id=?", {now(), session});
         result = addMessage(session, "user", prompt);
     });
-    return result;
+    return ok ? result : Message{};
 }
 
 void Store::endTurn(qint64 session, bool succeeded) {

@@ -75,7 +75,7 @@ signals:
 private:
     void refresh(qint64 session);
     void refreshNavigation();
-    void persistDraft();
+    bool persistDraft();
     void worktreeCreated(const QString &directory, const QString &source);
     QString relativeTime(qint64 stamp) const;
     QVariantMap describe(QVariantMap row) const;
