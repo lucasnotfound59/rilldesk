@@ -47,6 +47,11 @@ include(GNUInstallDirs)
 install(TARGETS relay BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY assets/fonts/ DESTINATION ${CMAKE_INSTALL_DATADIR}/relay/licenses
         FILES_MATCHING PATTERN "*.txt")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES assets/linux/dev.relay.workbench.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES assets/relay.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+            RENAME dev.relay.workbench.svg)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
