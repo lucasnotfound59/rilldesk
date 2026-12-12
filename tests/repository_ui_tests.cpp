@@ -247,6 +247,16 @@ private slots:
         QVERIFY(ui.click("workspace_" + newWorkspace));
         QTRY_VERIFY(!repo->busy() && repo->directory() == target);
         QCOMPARE(repo->branch(), "topic/search");
+
+        // A launch from the file manager waits until the Git form has closed.
+        QVERIFY(ui.click("worktree"));
+        QTRY_VERIFY(ui.item("branchName"));
+        QVERIFY(ui.view->setProperty("requestedProject", QUrl::fromLocalFile(project)));
+        QCoreApplication::processEvents();
+        QCOMPARE(repo->directory(), target);
+        QTest::keyClick(ui.view, Qt::Key_Escape);
+        QTRY_VERIFY(repo->directory() == project && !repo->busy());
+        QCOMPARE(repo->branch(), "main");
         QCOMPARE(warnings.size(), 0);
     }
 };

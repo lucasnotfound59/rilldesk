@@ -29,6 +29,16 @@ ApplicationWindow {
     readonly property bool modalOpen: dialogs.visible || picker.visible || menu.visible
     readonly property bool overlayOpen: narrow && sideOpen || compact && reviewOpen
     property bool quitting: false
+    // A second launch must not change the target of an open permission or Git dialog.
+    property url requestedProject
+    function applyRequest() {
+        if (!modalOpen && !quitting && requestedProject.toString().length) {
+            desk.openProject(requestedProject)
+            requestedProject = ""
+        }
+    }
+    onRequestedProjectChanged: Qt.callLater(applyRequest)
+    onModalOpenChanged: if (!modalOpen) Qt.callLater(applyRequest)
     title: current.title + " — Relay"
     color: "white"
     width: Math.max(minimumWidth, Math.min(1400, Screen.desktopAvailableWidth - 64))

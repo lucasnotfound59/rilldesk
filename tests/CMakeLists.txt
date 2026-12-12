@@ -60,7 +60,6 @@ add_test(NAME repository_ui COMMAND repository_ui_tests)
 set_tests_properties(repository_ui PROPERTIES TIMEOUT 90
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
-find_package(Qt6 REQUIRED COMPONENTS Network)
 add_executable(relay_process_fixture taskprocess_fixture.cpp)
 target_link_libraries(relay_process_fixture PRIVATE Qt6::Network)
 add_executable(relay_process_tests taskprocess_tests.cpp)
@@ -69,3 +68,8 @@ add_dependencies(relay_process_tests relay_process_fixture)
 add_test(NAME taskprocess COMMAND relay_process_tests)
 set_tests_properties(taskprocess PROPERTIES TIMEOUT 45
     ENVIRONMENT "QT_FATAL_WARNINGS=1;RELAY_PROCESS_FIXTURE=$<TARGET_FILE:relay_process_fixture>")
+
+add_executable(relay_instance_tests instance_tests.cpp)
+target_link_libraries(relay_instance_tests PRIVATE relay_core Qt6::Test)
+add_test(NAME instance COMMAND relay_instance_tests)
+set_tests_properties(instance PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_FATAL_WARNINGS=1")

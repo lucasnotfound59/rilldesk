@@ -775,6 +775,41 @@ To work with a local agent, add a project and check your configuration in Settin
     </message>
 </context>
 <context>
+    <name>Relay</name>
+    <message>
+        <source>使用独立的内存演示工作区。</source>
+        <translation>Use an independent, in-memory demo workspace.</translation>
+    </message>
+    <message>
+        <source>保存演示窗口为 PNG 图片后退出。</source>
+        <translation>Save the demo window as a PNG and exit.</translation>
+    </message>
+    <message>
+        <source>窗口逻辑像素尺寸，例如 1280x800。</source>
+        <translation>Set the window size in logical pixels, for example 1280x800.</translation>
+    </message>
+    <message>
+        <source>指定界面语言（system、zh_CN 或 en）。</source>
+        <translation>Override the UI language (system, zh_CN or en).</translation>
+    </message>
+    <message>
+        <source>打开本地项目。</source>
+        <translation>Open a local project.</translation>
+    </message>
+    <message>
+        <source>无法打开项目文件夹。</source>
+        <translation>Could not open the project folder.</translation>
+    </message>
+    <message>
+        <source>无法创建数据目录。</source>
+        <translation>Cannot create the data directory.</translation>
+    </message>
+    <message>
+        <source>无法访问工作区，请检查目录权限或已打开的 Relay 窗口。</source>
+        <translation>Cannot open the workspace. Check directory permissions or the existing Relay window.</translation>
+    </message>
+</context>
+<context>
     <name>Repository</name>
     <message>
         <source>找不到项目目录。</source>

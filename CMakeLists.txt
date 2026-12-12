@@ -8,7 +8,7 @@ if(MSVC)
     add_compile_options(/utf-8 /permissive- /Zc:__cplusplus)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent LinguistTools)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql Concurrent Network LinguistTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
 add_library(relay_text STATIC
@@ -60,13 +60,14 @@ add_library(relay_core STATIC
     src/sessiondiff.cpp src/sessiondiff.h
     src/profiles.cpp src/profiles.h
     src/command.cpp src/command.h
+    src/instance.cpp src/instance.h
     src/repository.h src/repository.cpp
     src/filetree.cpp src/filetree.h
     src/messages.cpp src/messages.h
     src/workbench.cpp src/workbench.h
 )
 target_include_directories(relay_core PUBLIC src)
-target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui Qt6::Concurrent relay_text)
+target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui Qt6::Concurrent Qt6::Network relay_text)
 
 qt_add_executable(relay WIN32 MACOSX_BUNDLE src/main.cpp)
 target_compile_definitions(relay PRIVATE RELAY_VERSION="${PROJECT_VERSION}")
