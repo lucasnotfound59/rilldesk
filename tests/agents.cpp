@@ -345,6 +345,7 @@ private slots:
         QTest::newRow("Pi rejection") << "Pi" << QByteArray("pi-failed") << "" << "test rejection";
         QTest::newRow("Pi final failure") << "Pi" << QByteArray("pi-error") << "" << "retry later";
         QTest::newRow("read-only ACP") << "ACP" << QByteArray("unused") << "" << "权限";
+        QTest::newRow("ACP login required") << "ACP" << QByteArray("acp-auth") << "" << "终端登录";
         QTest::newRow("unsupported ACP model") << "ACP" << QByteArray("acp-model") << "" << "missing";
         QTest::newRow("unsupported ACP version") << "ACP" << QByteArray("acp-version") << "" << "版本";
         QTest::newRow("unsupported ACP history") << "ACP" << QByteArray("acp-unavailable") << "thread" << "恢复";

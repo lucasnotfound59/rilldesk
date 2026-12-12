@@ -653,6 +653,10 @@ To work with a local agent, add a project and check your configuration in Settin
 <context>
     <name>JsonRpcAgent</name>
     <message>
+        <source>ACP 程序需要认证。请在终端登录该程序后重试。</source>
+        <translation>This ACP program requires authentication. Sign in to the program in your terminal and retry.</translation>
+    </message>
+    <message>
         <source>请求失败</source>
         <translation>Request failed</translation>
     </message>

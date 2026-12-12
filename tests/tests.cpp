@@ -560,9 +560,9 @@ private slots:
         QTRY_COMPARE(win->property("previewPath").toString(), "src/hooks/useSearch.ts");
         QTRY_VERIFY(findItem(root, "inspectorLines"));
         QTRY_VERIFY(findItem(root, "inspectorLines")->property("count").toInt() > 8);
+        QTRY_VERIFY(findItem(root, "codeRow1") && findItem(root, "sourceLine1"));
         auto *codeRow = findItem(root, "codeRow1");
         auto *sourceLine = findItem(root, "sourceLine1");
-        QVERIFY(codeRow && sourceLine);
         QVERIFY(codeRow->height() <= 26);
         QCOMPARE(sourceLine->property("textFormat").toInt(), int(Qt::RichText));
         QVERIFY(sourceLine->property("text").toString().contains("  <font"));

@@ -2,7 +2,7 @@
 #include <QCoreApplication>
 
 JsonRpcAgent::JsonRpcAgent(const QString &name, const QString &program, QObject *parent)
-    : StdioAgent(name, program, parent), versioned(name == "ACP") {}
+    : StdioAgent(name, program, parent), acp(name == "ACP") {}
 
 JsonRpcAgent::Object JsonRpcAgent::clientInfo(const QString &name) {
     const auto version = QCoreApplication::applicationVersion();
@@ -11,7 +11,7 @@ JsonRpcAgent::Object JsonRpcAgent::clientInfo(const QString &name) {
 
 void JsonRpcAgent::post(Object message) {
     // Codex app-server omits the JSON-RPC version. ACP requires it.
-    if (versioned)
+    if (acp)
         message.insert("jsonrpc", "2.0");
     send(message);
 }
@@ -44,7 +44,11 @@ void JsonRpcAgent::receive(const Object &message) {
     if (operation.isEmpty())
         return;
     if (message.contains("error")) {
-        finish(operation + " · " + message["error"].toObject()["message"].toString(tr("请求失败")));
+        const auto error = message["error"].toObject();
+        if (acp && error["code"].toInt() == -32000)
+            finish(tr("ACP 程序需要认证。请在终端登录该程序后重试。"));
+        else
+            finish(operation + " · " + error["message"].toString(tr("请求失败")));
     } else {
         result(operation, message["result"].toObject());
     }

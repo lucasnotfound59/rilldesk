@@ -21,5 +21,5 @@ private:
     void post(Object message);
     QHash<int, QString> pending;
     int sequence = 0;
-    bool versioned;
+    const bool acp;
 };

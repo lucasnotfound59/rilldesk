@@ -175,6 +175,11 @@ static void acp(const QString &mode, const QStringList &args) {
     reply(hello, {{"protocolVersion", mode == "acp-version" ? 2 : 1}, {"agentCapabilities", capabilities}});
     const bool history = mode == "acp-load" || mode == "acp-resume";
     const auto open = rpc(!history ? "session/new" : mode == "acp-load" ? "session/load" : "session/resume");
+    if (mode == "acp-auth") {
+        writeMessage({{"jsonrpc", "2.0"}, {"id", open["id"]},
+                      {"error", Object{{"code", -32000}, {"message", "Authentication required"}}}});
+        return;
+    }
     EXPECT(QDir(open["params"]["cwd"].toString()) == QDir::current());
     EXPECT(open["params"]["mcpServers"].isArray() && open["params"]["mcpServers"].toArray().isEmpty());
     if (history) {
