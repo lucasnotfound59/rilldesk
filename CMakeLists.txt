@@ -85,3 +85,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(tests)
 endif()
+
+find_package(Qt6 REQUIRED COMPONENTS Concurrent)
+target_sources(relay_core PRIVATE src/repository.h src/repository.cpp)
+target_link_libraries(relay_core PRIVATE Qt6::Concurrent)

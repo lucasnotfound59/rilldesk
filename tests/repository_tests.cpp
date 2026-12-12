@@ -1,0 +1,378 @@
+#include "repository.h"
+
+#include <QDir>
+#include <QFile>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace {
+bool save(const QString &path, const QByteArray &content) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+}
+
+QVariantMap findChange(const Repository &repository, const QString &path) {
+    for (const auto &entry : repository.changes()) {
+        const auto file = entry.toMap();
+        if (file["path"] == path)
+            return file;
+    }
+    return {};
+}
+} // namespace
+
+class RepositoryTests : public QObject {
+    Q_OBJECT
+    QTemporaryDir temp;
+    QString project;
+
+    QByteArray git(const QStringList &args, const QByteArray &input = {}) {
+        QProcess process;
+        process.setWorkingDirectory(project);
+        process.start("git", args);
+        if (!input.isEmpty())
+            process.write(input);
+        process.closeWriteChannel();
+        if (!process.waitForFinished(5000) || process.exitCode() != 0) {
+            const auto error = process.readAllStandardError();
+            QTest::qFail(error.constData(), __FILE__, __LINE__);
+        }
+        return process.readAllStandardOutput();
+    }
+
+    void seed() {
+        // A disposable history fixture, independent of the user's signing setup.
+        git({"fast-import", "--quiet"},
+            "commit refs/heads/main\n"
+            "committer Relay Tests <tests@example.test> 1700000000 +0000\n"
+            "data 5\nhello\n"
+            "M 100644 inline src/item.txt\n"
+            "data 4\none\n\n"
+            "M 100644 inline outside.txt\n"
+            "data 4\ntwo\n\n"
+            "done\n");
+        git({"checkout", "HEAD", "--", "."});
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(temp.isValid());
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git not installed");
+        qputenv("GIT_CONFIG_GLOBAL", temp.filePath("empty.config").toUtf8());
+        qputenv("GIT_CONFIG_NOSYSTEM", "1");
+        qputenv("GNUPGHOME", temp.filePath("keys").toUtf8());
+        for (auto key : {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"})
+            qunsetenv(key);
+    }
+
+    void init() {
+        project = temp.filePath(QString::fromLatin1(QTest::currentTestFunction()) + " 项目");
+        QVERIFY(QDir().mkpath(project));
+        git({"init", "--initial-branch=main"});
+        git({"config", "user.name", "Relay Tests"});
+        git({"config", "user.email", "tests@example.test"});
+        git({"config", "core.autocrlf", "false"});
+        git({"config", "gpg.program", temp.filePath("no-such-program")});
+    }
+
+    void ordinaryFolderAndStaleReads() {
+        const auto folder = temp.filePath("ordinary");
+        QVERIFY(QDir().mkpath(folder + "/sub"));
+        QVERIFY(save(folder + "/sub/test", "content"));
+        QVERIFY(save(folder + "/.env.example", "example"));
+        QVERIFY(save(temp.filePath("outside"), "out"));
+        Repository repo;
+        repo.open(project);
+        repo.refresh();
+        repo.open(folder);
+        repo.inspect(".env.example", "file");
+        repo.inspect("sub/test", "file");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.isGit());
+        QVERIFY(repo.error().isEmpty());
+        QCOMPARE(repo.files(), QStringList({".env.example", "sub/test"}));
+        QCOMPARE(repo.preview().value("text").toString(), "content");
+
+        for (const auto &invalid : QStringList{"../outside", "sub/../.env.example", temp.filePath("outside")}) {
+            repo.inspect(invalid, "file");
+            QTRY_VERIFY(!repo.busy());
+            QVERIFY(!repo.preview().value("error").toString().isEmpty());
+            QVERIFY(repo.preview().value("text").toString().isEmpty());
+        }
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(temp.filePath("outside"), folder + "/link"));
+        repo.inspect("link", "file");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.preview().value("error").toString().isEmpty());
+#endif
+        repo.open(temp.filePath("absent"));
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        repo.open(project);
+        repo.open({});
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.files().isEmpty());
+        QVERIFY(repo.preview().isEmpty());
+        QVERIFY(!repo.isGit());
+    }
+
+    void initialBranchAndLiteralPaths() {
+        QStringList paths{"[x].txt", "x.txt", "文 件.cpp", "--look-like-options"};
+#ifndef Q_OS_WIN
+        paths << "tab\tline\nhere.txt" << ":(glob)*.txt";
+#endif
+        for (const QString &path : paths)
+            QVERIFY(save(project + '/' + path, "new\nline"));
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QVERIFY(repo.isGit());
+        QCOMPARE(repo.branch(), "main");
+        QCOMPARE(repo.branches(), QStringList{"main"});
+        QVERIFY(repo.commits().isEmpty());
+        QCOMPARE(repo.changes().size(), paths.size());
+
+        for (const QString &path : paths) {
+            const auto entry = findChange(repo, path);
+            QCOMPARE(entry["status"].toString(), "?");
+            QCOMPARE(entry["added"].toInt(), 2);
+            repo.inspect(path, "diff");
+            QTRY_VERIFY(!repo.busy());
+            QVERIFY(repo.preview().value("text").toString().contains("+new\n+line\n"));
+            QCOMPARE(repo.preview().value("lines").toList().size(), 3);
+            repo.setStaged(path, true);
+            QTRY_VERIFY(!repo.busy());
+            QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+            QCOMPARE(git({"ls-files", "-z"}), path.toUtf8() + '\0');
+            QVERIFY(findChange(repo, path)["staged"].toBool());
+            repo.setStaged(path, false);
+            QTRY_VERIFY(!repo.busy());
+            QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+            QVERIFY(git({"ls-files", "-z"}).isEmpty());
+            QVERIFY(QFileInfo::exists(project + '/' + path));
+        }
+    }
+
+    void historyAndPartialChanges() {
+        seed();
+        const QString path = "src/item.txt";
+        git({"branch", "topic"});
+        QVERIFY(save(project + '/' + path, "one\ntwo\n"));
+        git({"add", "--", path});
+        QVERIFY(save(project + '/' + path, "one\ntwo\nthree\n"));
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QVERIFY(repo.branches().contains("topic"));
+        QCOMPARE(repo.commits().size(), 1);
+        const auto head = repo.commits().first().toMap();
+        QCOMPARE(head["subject"].toString(), "hello");
+        QCOMPARE(head["author"].toString(), "Relay Tests");
+
+        const auto entry = findChange(repo, path);
+        QVERIFY(entry["staged"].toBool());
+        QVERIFY(entry["unstaged"].toBool());
+        QCOMPARE(entry["added"].toInt(), 2);
+        repo.inspect(path, "staged");
+        QTRY_VERIFY(!repo.busy());
+        const auto staged = repo.preview().value("text").toString();
+        QVERIFY(staged.contains("+two"));
+        QVERIFY(!staged.contains("+three"));
+        repo.inspect(path, "unstaged");
+        QTRY_VERIFY(!repo.busy());
+        const auto unstaged = repo.preview().value("text").toString();
+        QVERIFY(unstaged.contains("+three"));
+        QVERIFY(!unstaged.contains("+two"));
+
+        repo.inspect(head["id"].toString(), "commit");
+        QTRY_VERIFY(!repo.busy());
+        QCOMPARE(repo.preview().value("files").toList().size(), 2);
+        repo.inspect("--version", "commit");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.preview().value("error").toString().isEmpty());
+
+        repo.open(project + "/src");
+        QTRY_VERIFY(!repo.busy());
+        QCOMPARE(repo.files(), QStringList{"item.txt"});
+        QCOMPARE(findChange(repo, "item.txt")["added"].toInt(), 2);
+        repo.inspect("item.txt", "diff");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("text").toString().contains("+three"));
+        repo.commit("unsafe from subdirectory");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        repo.setStaged("item.txt", false);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QVERIFY(!findChange(repo, "item.txt")["staged"].toBool());
+    }
+
+    void signedCommitFailurePreservesIndex() {
+        seed();
+        QVERIFY(save(project + "/outside.txt", "staged\n"));
+        git({"add", "--", "outside.txt"});
+        const auto head = git({"rev-parse", "HEAD"});
+        const auto index = git({"write-tree"});
+        Repository repo;
+        QSignalSpy notices(&repo, &Repository::notice);
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        repo.commit("  ");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        repo.commit("must not fall back");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        QCOMPARE(notices.size(), 2);
+        QCOMPARE(git({"rev-parse", "HEAD"}), head);
+        QCOMPARE(git({"write-tree"}), index);
+    }
+
+    void signedCommitUsesOnlyTheIndex() {
+        const auto gpg = QStandardPaths::findExecutable("gpg");
+        if (gpg.isEmpty())
+            QSKIP("OpenPGP signer not installed");
+        // Use a disposable keyring. Do not prompt for, or use, a developer's key.
+        const auto home = temp.filePath("keys");
+        QVERIFY(QDir().mkpath(home));
+        QFile::setPermissions(home, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QProcess setup;
+        setup.start(gpg, {"--no-options", "--homedir", home, "--batch", "--pinentry-mode", "loopback",
+                          "--passphrase", "", "--quick-gen-key", "Relay Tests <tests@example.test>",
+                          "ed25519", "sign", "0"});
+        if (!setup.waitForFinished(10000) || setup.exitCode())
+            QSKIP("Cannot create a disposable OpenPGP key");
+        git({"config", "gpg.program", gpg});
+        git({"config", "user.signingkey", "tests@example.test"});
+        QVERIFY(save(project + "/selected", "index\n"));
+        QVERIFY(save(project + "/keep", "other\n"));
+        Repository repo;
+        QSignalSpy committed(&repo, &Repository::committed);
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        repo.setStaged("selected", true);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(save(project + "/selected", "local\nsecond\n"));
+        repo.refresh();
+        QTRY_VERIFY(!repo.busy());
+        QCOMPARE(findChange(repo, "selected")["added"].toInt(), 2);
+        repo.inspect("selected", "diff");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("text").toString().contains("+local\n+second"));
+        repo.inspect("selected", "staged");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("text").toString().contains("+index"));
+        // A separate process stages another file after the user last reviewed
+        // the index. A stale click must not commit those extra changes.
+        git({"add", "--", "keep"});
+        repo.commit("stale");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.error().isEmpty());
+        QVERIFY(committed.isEmpty());
+        git({"rm", "--cached", "--", "keep"});
+        repo.refresh();
+        QTRY_VERIFY(!repo.busy());
+        repo.commit("初次提交\n\nBody");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QCOMPARE(committed.size(), 1);
+        git({"verify-commit", "HEAD"});
+        QCOMPARE(git({"show", "HEAD:selected"}), "index\n");
+        QCOMPARE(repo.commits().size(), 1);
+        QCOMPARE(repo.commits().first().toMap()["subject"].toString(), "初次提交");
+        QVERIFY(!findChange(repo, "selected")["staged"].toBool());
+        QVERIFY(findChange(repo, "selected")["unstaged"].toBool());
+        QCOMPARE(findChange(repo, "keep")["status"].toString(), "?");
+    }
+
+    void renameAndDelete() {
+        seed();
+        git({"mv", "outside.txt", "renamed file.txt"});
+        git({"rm", "src/item.txt"});
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QCOMPARE(findChange(repo, "renamed file.txt")["status"].toString(), "R");
+        QCOMPARE(findChange(repo, "src/item.txt")["status"].toString(), "D");
+        QCOMPARE(findChange(repo, "src/item.txt")["removed"].toInt(), 1);
+        repo.inspect("renamed file.txt", "diff");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("text").toString().contains("rename to"));
+        repo.setStaged("renamed file.txt", false);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QVERIFY(QFileInfo::exists(project + "/renamed file.txt"));
+        QCOMPARE(git({"diff", "--cached", "--name-only"}), "src/item.txt\n");
+    }
+
+    void binaryAndLargeFiles() {
+        QVERIFY(save(project + "/binary", QByteArray("abc\0", 4)));
+        QVERIFY(save(project + "/many", QByteArray("line\n").repeated(12000)));
+        QVERIFY(save(project + "/large", QByteArray(1024 * 1024, 'z')));
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(findChange(repo, "binary")["binary"].toBool());
+        repo.inspect("binary", "file");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("binary").toBool());
+        QVERIFY(repo.preview().value("text").toString().isEmpty());
+        repo.inspect("many", "diff");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("truncated").toBool());
+        QCOMPARE(repo.preview().value("lines").toList().size(), 6001);
+        repo.inspect("large", "file");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(repo.preview().value("truncated").toBool());
+        QCOMPARE(repo.preview().value("text").toString().size(), 512 * 1024);
+    }
+
+    void siblingWorktrees() {
+        seed();
+        git({"branch", "existing"});
+        Repository repo;
+        QSignalSpy created(&repo, &Repository::worktreeCreated);
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+
+        QVERIFY(save(project + "-collision", "do not replace"));
+        for (auto branch : {"--danger", "../outside", "@{-1}", "collision", "main"}) {
+            repo.createWorktree(branch);
+            QTRY_VERIFY(!repo.busy());
+            QVERIFY(!repo.error().isEmpty());
+            QVERIFY(created.isEmpty());
+        }
+        for (auto branch : {QString("feature/new"), QString("existing")}) {
+            repo.createWorktree(branch);
+            QTRY_VERIFY(!repo.busy());
+            QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+            QCOMPARE(created.size(), 1);
+            const auto arguments = created.takeFirst();
+            QCOMPARE(arguments.last().toString(), project);
+            const QString target = arguments.first().toString();
+            QCOMPARE(QFileInfo(target).dir().absolutePath(), QFileInfo(project).dir().absolutePath());
+            QVERIFY(QFileInfo::exists(target + "/src/item.txt"));
+            QCOMPARE(git({"-C", target, "branch", "--show-current"}).trimmed(), branch.toUtf8());
+        }
+        QCOMPARE(git({"branch", "--show-current"}).trimmed(), "main");
+
+        QSignalSpy notices(&repo, &Repository::notice);
+        repo.createWorktree("background");
+        repo.open({});
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(!repo.isGit());
+        QVERIFY(notices.isEmpty());
+        QCOMPARE(created.size(), 1);
+        QCOMPARE(created.first().last().toString(), project);
+        QVERIFY(QFileInfo::exists(created.first().first().toString() + "/outside.txt"));
+    }
+};
+
+QTEST_GUILESS_MAIN(RepositoryTests)
+#include "repository_tests.moc"
