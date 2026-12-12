@@ -89,8 +89,11 @@ Rectangle {
     }
     Connections {
         target: pane.desk
-        function onChangesChanged() { Qt.callLater(pane.rebuild) }
-        function onSelected() { Qt.callLater(pane.rebuild) }
+        function onChangesChanged() {
+            if (!pane.shell.hasGit || pane.mode === "agent")
+                Qt.callLater(pane.rebuild)
+        }
+        function onSelected() { if (pane.location !== pane.shell.current.path) Qt.callLater(pane.rebuild) }
     }
     readonly property var tree: desk.fileTree
     Binding { target: pane.tree; property: "filter"; value: filterInput.text }
@@ -241,6 +244,7 @@ Rectangle {
             implicitHeight: 31
             rightPadding: 33
             placeholderText: qsTr("筛选路径")
+            Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
             Keys.onEscapePressed: pane.hideFilter()
             ActionButton {
                 anchors.verticalCenter: parent.verticalCenter
@@ -256,7 +260,8 @@ Rectangle {
             Layout.leftMargin: 15
             Layout.rightMargin: 12
             Layout.bottomMargin: 7
-            text: pane.repo.error
+            text: pane.repo.error || (pane.desk.changesLimited && pane.view === "changes" && !pane.gitChanges
+                                      ? qsTr("会话变更超过上限，仅显示前 30,000 个文件。") : "")
             visible: !!text
             color: T.red
             size: 12
@@ -286,7 +291,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 visible: list.count === 0 && !pane.repo.error
                 wrapMode: Text.Wrap
-                text: pane.repo.busy ? qsTr("正在读取项目…") : filterInput.text ? qsTr("没有匹配的文件")
+                text: pane.repo.busy || pane.desk.parsing ? qsTr("正在读取项目…") : filterInput.text ? qsTr("没有匹配的文件")
                     : pane.view === "changes" ? qsTr("暂无变更") : qsTr("文件夹为空")
                 color: T.muted
                 size: 13

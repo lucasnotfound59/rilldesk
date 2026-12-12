@@ -132,6 +132,7 @@ Rectangle {
             Layout.margins: 10
             rightPadding: 32
             placeholderText: qsTr("筛选工作区")
+            Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
             Keys.onEscapePressed: bar.clearFilter()
             ActionButton {
                 anchors.verticalCenter: parent.verticalCenter

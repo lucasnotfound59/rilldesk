@@ -5,10 +5,14 @@ Conversations::Conversations(Store &store) : store(store), timeline(store) {
     updateTimer.setSingleShot(true);
     updateTimer.setInterval(50);
     connect(&updateTimer, &QTimer::timeout, this, &Conversations::flush);
+    patchTimer.setSingleShot(true);
+    patchTimer.setInterval(300);
+    connect(&patchTimer, &QTimer::timeout, this, &Conversations::savePatches);
 }
 
 Conversations::~Conversations() {
     flush();
+    savePatches();
     for (auto &run : runs) {
         run.adapter->disconnect(this);
         delete run.adapter;
@@ -71,6 +75,18 @@ void Conversations::flush() {
     }
 }
 
+void Conversations::savePatches() {
+    patchTimer.stop();
+    for (auto it = runs.begin(); it != runs.end(); ++it) {
+        if (!it->pendingPatch)
+            continue;
+        const auto patch = *it->pendingPatch;
+        it->pendingPatch.reset();
+        store.setPatch(it.key(), patch);
+        emit patchChanged(it.key(), patch);
+    }
+}
+
 void Conversations::attach(Agent *adapter) {
     const auto session = active;
     adapter->setParent(this);
@@ -90,8 +106,9 @@ void Conversations::attach(Agent *adapter) {
         update(session, "activity/" + id, kind, label, details, state);
     });
     connect(adapter, &Agent::diff, this, [this, session](const QString &patch) {
-        store.setPatch(session, patch);
-        emit patchChanged(session, patch);
+        runs[session].pendingPatch = patch;
+        if (!patchTimer.isActive())
+            patchTimer.start();
     });
     connect(adapter, &Agent::approval, this, [this, session](const QVariantMap &request) {
         runs[session].approval = request;
@@ -118,6 +135,7 @@ void Conversations::complete(qint64 session, const QString &error, bool stopped)
         }
     }
     flush();
+    savePatches();
     auto *adapter = runs.take(session).adapter;
     adapter->disconnect(this);
     adapter->deleteLater();
@@ -148,6 +166,12 @@ void Conversations::decide(bool accepted) {
            request.value("detail").toString(), accepted ? "completed" : "declined"));
     emit changed(active);
     runs[active].adapter->decide(accepted);
+}
+
+void Conversations::retranslate() {
+    for (const auto &run : std::as_const(runs))
+        run.adapter->retranslate();
+    timeline.retranslate();
 }
 
 void Conversations::stop() {

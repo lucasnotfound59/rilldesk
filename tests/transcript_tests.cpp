@@ -115,6 +115,27 @@ private slots:
         QCOMPARE(file["lines"].toList().last().toMap()["number"].toString(), "6000");
     }
 
+    void hugeSessionPatch() {
+        const QString first = "diff --git a/large.log b/large.log\n--- /dev/null\n+++ b/large.log\n"
+                              "@@ -0,0 +1,150000 @@\n" + QString("+12345\n").repeated(150000);
+        const QString second = "diff --git a/tmp.c b/tmp.c\n--- a/tmp.c\n+++ b/tmp.c\n@@ -1 +1 @@\n-a\n+b\n";
+        Review::Patch patch(first + second);
+        const auto summary = patch.changes();
+        QCOMPARE(summary.size(), 2);
+        QCOMPARE(summary[0].toMap()["added"].toInt(), 150000);
+        QVERIFY(!summary[0].toMap().contains("lines"));
+        QVERIFY(!summary[0].toMap().contains("patch"));
+        const auto large = patch.inspect("large.log");
+        QVERIFY(large["truncated"].toBool());
+        QVERIFY(large["lines"].toList().size() <= Review::previewLines);
+        QVERIFY(large["text"].toString().size() <= Review::previewBytes);
+        const auto small = patch.inspect("tmp.c");
+        QCOMPARE(small["text"].toString(), second);
+        QCOMPARE(small["lines"].toList().size(), 3);
+        QVERIFY(!small["truncated"].toBool());
+        QVERIFY(patch.inspect("missing").isEmpty());
+    }
+
     void codeHighlight() {
         const QString source = "    const auto msg = \"<img src=x> 中文 & 🦊\"; // note";
         for (const auto &path : {"", "sample.cpp", "src/app.tsx", "unknown.xyzabc"}) {

@@ -45,6 +45,18 @@ void Messages::select(qint64 session) {
     emit tailChanged();
 }
 
+void Messages::retranslate() {
+    if (rows.isEmpty())
+        return;
+    const auto refreshed = store.history(selected, rows.last().id + 1, rows.size());
+    for (int i = 0; i < refreshed.size() && i < rows.size(); ++i) {
+        if (rows[i].id == refreshed[i].id && rows[i].body != refreshed[i].body) {
+            rows[i].body = refreshed[i].body;
+            emit dataChanged(index(i), index(i), {Body});
+        }
+    }
+}
+
 int Messages::earlier() {
     if (!more || rows.isEmpty())
         return 0;

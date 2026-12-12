@@ -202,6 +202,10 @@ Rectangle {
                 Accessible.name: qsTr("输入消息")
                 background: null
                 onTextChanged: if (!composer.restoring) composer.desk.saveDraft(text)
+                Keys.onShortcutOverride: event => {
+                    if (event.key === Qt.Key_Escape && (completion.visible || inputMethodComposing))
+                        event.accepted = true
+                }
                 Keys.onPressed: event => {
                     if (inputMethodComposing)
                         return
@@ -294,6 +298,7 @@ Rectangle {
     }
     Rectangle {
         id: completion
+        objectName: "completion"
         visible: composer.suggestions.length > 0
         z: 5
         width: parent.width

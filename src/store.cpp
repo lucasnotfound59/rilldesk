@@ -128,7 +128,7 @@ QVariantList Store::sessions(const QString &search) const {
 }
 
 QVariantMap Store::session(qint64 id) const {
-    auto result = rows(sessionColumns + ", s.draft, s.thread, s.model, s.effort, s.writable, s.patch"
+    auto result = rows(sessionColumns + ", s.draft, s.thread, s.model, s.effort, s.writable"
                        + sessionTables + " WHERE s.id=?", {id});
     return result.value(0).toMap();
 }
@@ -244,6 +244,11 @@ void Store::setThread(qint64 session, const QString &thread) {
 
 void Store::setPatch(qint64 session, const QString &patch) {
     query("UPDATE sessions SET patch=? WHERE id=?", {patch, session});
+}
+
+QString Store::patch(qint64 session) const {
+    auto q = query("SELECT patch FROM sessions WHERE id=?", {session});
+    return q.next() ? q.value(0).toString() : QString();
 }
 
 void Store::resolveExample(qint64 session) {

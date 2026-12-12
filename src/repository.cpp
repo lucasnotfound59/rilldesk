@@ -14,8 +14,8 @@
 #include <atomic>
 
 namespace {
-constexpr qsizetype previewBytes = 512 * 1024;
-constexpr int previewLines = 6000;
+using Review::previewBytes;
+using Review::limitLines;
 constexpr int maxFiles = 30000;
 constexpr qsizetype maxOutput = 16 * 1024 * 1024;
 
@@ -391,19 +391,6 @@ void Project::scan(Snapshot &view) {
     }
     if (view.files.size() >= maxFiles)
         throw Failure{Repository::tr("项目过大，仅显示前 %1 个文件。").arg(maxFiles)};
-}
-
-static void limitLines(QByteArray &bytes, bool &truncated) {
-    qsizetype i = -1;
-    for (int line = 0; line < previewLines; ++line) {
-        i = bytes.indexOf('\n', i + 1);
-        if (i < 0)
-            return;
-    }
-    if (i + 1 < bytes.size()) {
-        truncated = true;
-        bytes.truncate(i + 1);
-    }
 }
 
 static QString newFilePatch(const QString &path, const QByteArray &bytes, bool binary) {

@@ -4,6 +4,7 @@
 #include "profiles.h"
 #include "filetree.h"
 #include "repository.h"
+#include "sessiondiff.h"
 #include <QUrl>
 
 class Workbench final : public QObject {
@@ -13,6 +14,8 @@ class Workbench final : public QObject {
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY navigationChanged)
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(QVariantList changes READ changes NOTIFY changesChanged)
+    Q_PROPERTY(bool parsing READ parsing NOTIFY changesChanged)
+    Q_PROPERTY(bool changesLimited READ changesLimited NOTIFY changesChanged)
     Q_PROPERTY(bool anyRunning READ anyRunning NOTIFY navigationChanged)
     Q_PROPERTY(Messages *messages READ messages CONSTANT)
     Q_PROPERTY(Profiles *profiles READ profiles CONSTANT)
@@ -27,7 +30,10 @@ public:
     QVariantList workspaces() const { return workspaceList; }
     QVariantList tabs() const { return tabList; }
     QVariantMap current() const;
-    QVariantList changes() const { return files; }
+    QVariantList changes() const { return sessionDiff.changes(); }
+    bool parsing() const { return sessionDiff.busy(); }
+    bool changesLimited() const { return sessionDiff.limited(); }
+    Q_INVOKABLE QVariantMap sessionPreview(const QString &path) const { return sessionDiff.inspect(path); }
     bool anyRunning() const;
     Messages *messages() { return conversations.messages(); }
     Profiles *profiles() { return &agents; }
@@ -90,5 +96,5 @@ private:
     QVariantList projectList;
     QVariantList workspaceList;
     QVariantList tabList;
-    QVariantList files;
+    SessionDiff sessionDiff;
 };

@@ -13,6 +13,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     bool hasEarlier() const { return more; }
     void select(qint64 session);
+    void retranslate();
     void append(const Message &msg);
     void change(const Message &msg);
     Q_INVOKABLE int earlier();

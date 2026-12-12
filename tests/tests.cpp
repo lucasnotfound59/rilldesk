@@ -117,6 +117,25 @@ private slots:
         QCOMPARE(field(desk.messages(), desk.messages()->rowCount() - 1, "body"), "已停止生成");
     }
 
+    void backgroundPatch() {
+        SessionDiff changes;
+        auto large = [](const QString &path) {
+            return QString("--- /dev/null\n+++ b/%1\n@@ -0,0 +1,90000 @@\n").arg(path)
+                   + QString("+item\n").repeated(90000);
+        };
+        changes.set(42, large("old"));
+        changes.set(43, Store::demoPatch());
+        QVERIFY(!changes.busy());
+        QCOMPARE(changes.changes().size(), 8);
+        changes.set(44, large("other"));
+        changes.set(44, large("latest"));
+        QTRY_VERIFY(!changes.busy());
+        QCOMPARE(changes.changes().size(), 1);
+        QCOMPARE(changes.changes().first().toMap()["name"].toString(), "latest");
+        QVERIFY(changes.inspect("old").isEmpty());
+        QVERIFY(changes.inspect("latest")["truncated"].toBool());
+    }
+
     void dataMigration() {
         const auto db = workspace.filePath("legacy.sqlite");
         {
@@ -367,11 +386,18 @@ private slots:
         QVERIFY(click(win, "runCommand"));
         QTRY_VERIFY(desk.current()["waiting"].toBool());
         QTRY_VERIFY(findItem(root, "approvalCard"));
+        QVERIFY(click(win, "editor"));
+        QTest::keyClick(win, Qt::Key_Slash);
+        QTRY_VERIFY(findItem(root, "completion"));
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!findItem(root, "completion"));
+        QVERIFY(desk.current()["waiting"].toBool());
         QVERIFY(click(win, "settings"));
         QTRY_VERIFY(findItem(root, "codexPath"));
         QVERIFY(click(win, "language_en"));
         QTRY_COMPARE(language.locale(), "en");
         QTRY_COMPARE(desk.current()["title"].toString(), "Improve search");
+        QCOMPARE(desk.current()["draft"].toString(), "/");
         QTRY_COMPARE(desk.current()["approval"].toMap()["title"].toString(), "Allow command?");
         QCOMPARE(field(desk.messages(), 0, "body"), "Debounce search by 300ms, cancel stale requests, and add tests.");
         QCOMPARE(field(desk.messages(), desk.messages()->rowCount() - 1, "body"), "运行测试");

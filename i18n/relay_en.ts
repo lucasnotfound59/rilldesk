@@ -67,6 +67,10 @@
         <source>请求调用工具</source>
         <translation>Allow tool call?</translation>
     </message>
+    <message>
+        <source>允许一次</source>
+        <translation>Allow once</translation>
+    </message>
 </context>
 <context>
     <name>AgentRegistry</name>
@@ -648,10 +652,6 @@ To work with a local agent, add a project and check your configuration in Settin
         <source>未支持的请求</source>
         <translation>Unsupported request</translation>
     </message>
-    <message>
-        <source>允许一次</source>
-        <translation>Allow once</translation>
-    </message>
 </context>
 <context>
     <name>Main</name>
@@ -934,6 +934,10 @@ To work with a local agent, add a project and check your configuration in Settin
     <message>
         <source>清除筛选</source>
         <translation>Clear filter</translation>
+    </message>
+    <message>
+        <source>会话变更超过上限，仅显示前 30,000 个文件。</source>
+        <translation>Only the first 30,000 changed files in this session are shown.</translation>
     </message>
     <message>
         <source>正在读取项目…</source>

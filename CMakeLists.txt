@@ -56,6 +56,7 @@ add_library(relay_core STATIC
     src/store.cpp src/store.h src/examples.cpp
     src/language.cpp src/language.h
     src/conversations.cpp src/conversations.h
+    src/sessiondiff.cpp src/sessiondiff.h
     src/profiles.cpp src/profiles.h
     src/command.cpp src/command.h
     src/repository.h src/repository.cpp
@@ -89,6 +90,7 @@ qt_add_translations(TARGETS relay_ui
     TS_FILES i18n/relay_en.ts
     SOURCE_TARGETS relay_core relay_ui relay
     SOURCES ${ui_files}
+    LRELEASE_OPTIONS -nounfinished
     LUPDATE_OPTIONS -locations none -no-obsolete -source-language zh_CN
     RESOURCE_PREFIX "/i18n"
 )

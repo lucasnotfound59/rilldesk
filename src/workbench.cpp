@@ -17,11 +17,10 @@ Workbench::Workbench(const QString &database, QObject *parent)
     connect(&repo, &Repository::notice, this, &Workbench::notice);
     connect(&repo, &Repository::worktreeCreated, this, &Workbench::worktreeCreated);
     connect(&conversations, &Conversations::changed, this, &Workbench::refresh);
+    connect(&sessionDiff, &SessionDiff::updated, this, &Workbench::changesChanged);
     connect(&conversations, &Conversations::patchChanged, this, [this](qint64 id, const QString &patch) {
-        if (id == active) {
-            files = Review::files(patch);
-            emit changesChanged();
-        }
+        if (id == active)
+            sessionDiff.set(id, patch);
     });
     connect(&conversations, &Conversations::finished, this, [this](qint64 id) {
         if (!directory().isEmpty() && store.session(id).value("path") == directory())
@@ -34,7 +33,10 @@ Workbench::Workbench(const QString &database, QObject *parent)
     select(first);
 }
 
-Workbench::~Workbench() { persistDraft(); }
+Workbench::~Workbench() {
+    conversations.disconnect(this);
+    persistDraft();
+}
 
 QString Workbench::relativeTime(qint64 stamp) const {
     const auto minutes = (QDateTime::currentMSecsSinceEpoch() - stamp) / 60000;
@@ -135,16 +137,14 @@ QVariantList Workbench::history(const QString &term) const {
 void Workbench::refresh(qint64 session) {
     if (session == active) {
         record = store.session(active);
-        record.remove("patch");
         emit currentChanged();
     }
     refreshNavigation();
 }
 
 void Workbench::retranslate() {
+    conversations.retranslate();
     refresh(active);
-    if (record.value("demo").toBool())
-        conversations.select(active);
 }
 
 void Workbench::select(qint64 session) {
@@ -158,7 +158,6 @@ void Workbench::select(qint64 session) {
     active = session;
     const auto previous = workspace;
     workspace = snapshot.value("workspace").toLongLong();
-    files = Review::files(snapshot.take("patch").toString());
     record = std::move(snapshot);
     record["selected"] = session;
     record["archived"] = record["closed"] = false;
@@ -183,7 +182,7 @@ void Workbench::select(qint64 session) {
     }
     emit currentChanged();
     refreshNavigation();
-    emit changesChanged();
+    sessionDiff.set(session, store.patch(session));
     conversations.select(session);
     emit selected();
 }

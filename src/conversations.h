@@ -3,6 +3,7 @@
 #include "agent.h"
 #include "messages.h"
 #include <QTimer>
+#include <optional>
 
 // Owns all live turns. Only the foreground conversation has a message model.
 class Conversations final : public QObject {
@@ -21,6 +22,7 @@ public:
     void decide(bool accepted);
     void stop();
     void stopAll();
+    void retranslate();
 
 signals:
     void changed(qint64 session);
@@ -33,6 +35,7 @@ private:
         QVariantMap approval;
         QHash<QString, Message> items;
         QSet<QString> dirty;
+        std::optional<QString> pendingPatch;
         bool stopping = false;
     };
     void attach(Agent *adapter);
@@ -40,6 +43,7 @@ private:
     void update(qint64 session, const QString &id, const QString &kind, const QString &body,
                 const QString &details, const QString &state, bool delta = false);
     void flush();
+    void savePatches();
     void complete(qint64 session, const QString &error, bool stopped);
 
     Store &store;
@@ -47,4 +51,5 @@ private:
     QHash<qint64, Run> runs;
     qint64 active = 0;
     QTimer updateTimer;
+    QTimer patchTimer;
 };

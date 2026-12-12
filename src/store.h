@@ -41,6 +41,7 @@ public:
     void configure(qint64 session, const QString &model, const QString &effort, bool writable);
     void setThread(qint64 session, const QString &thread);
     void setPatch(qint64 session, const QString &patch);
+    QString patch(qint64 session) const;
     void resolveExample(qint64 session);
     Message beginTurn(qint64 session, const QString &prompt);
     void endTurn(qint64 session, bool succeeded);

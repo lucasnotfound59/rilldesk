@@ -61,10 +61,9 @@ ApplicationWindow {
         previewMode = mode
         sample = ({})
         if (demo || mode === "agent" || (!hasGit && mode !== "file")) {
-            const file = desk.changes.find(f => f.path === path)
-            if (!file)
+            sample = desk.sessionPreview(path)
+            if (!sample.path)
                 return
-            sample = {path: path, text: file.patch, lines: file.lines, mode: "diff", binary: file.binary}
         } else {
             repo.inspect(path, mode)
         }
@@ -146,6 +145,13 @@ ApplicationWindow {
             root.page = "chat"
             root.closeOverlays()
             Qt.callLater(chat.focusEditor)
+        }
+        function onChangesChanged() {
+            if (root.sample.path && !root.desk.parsing) {
+                root.sample = root.desk.sessionPreview(root.previewPath)
+                if (!root.sample.path)
+                    root.closePreview()
+            }
         }
         function onNotice(text) { root.toast(text) }
         function onNavigationChanged() {
