@@ -85,7 +85,7 @@ private:
     QByteArray stagedIndex() const;
     QByteArray readFile(const QString &path, qsizetype limit) const;
     void listFiles(Snapshot &view) const;
-    void changes(Snapshot &view, const QString &prefix) const;
+    bool changes(Snapshot &view, const QString &prefix) const;
     void commits(Snapshot &view) const;
 
     QDir dir;

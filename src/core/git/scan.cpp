@@ -71,7 +71,10 @@ static QString field(const QByteArray &line, int count) {
     return gitName(QByteArrayView(line).sliced(offset));
 }
 
-void Project::changes(Snapshot &view, const QString &prefix) const {
+bool Project::changes(Snapshot &view, const QString &prefix) const {
+    // The staged paths come from status, while commit verification needs
+    // full blob IDs. Only pair these reads if the index stayed unchanged.
+    const auto index = prefix.isEmpty() ? stagedIndex() : QByteArray{};
     const auto records = read({"status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind",
                                "--untracked-files=all", "--renames", "--", "."}).split('\0');
     QString head;
@@ -115,15 +118,15 @@ void Project::changes(Snapshot &view, const QString &prefix) const {
             file["oldPath"] = old.mid(prefix.size());
     }
 
-    if (view.branch == "(detached)")
+    if (view.branch == "(detached)" && commitTarget().ref.isEmpty())
         view.branch = head.left(8);
     view.branches = gitName(read({"for-each-ref", "--format=%(refname:strip=2)", "refs/heads"}))
                         .split('\n', Qt::SkipEmptyParts);
     if (head == "(initial)" && !view.branches.contains(view.branch))
         view.branches.prepend(view.branch);
 
-    if (byPath.isEmpty())
-        return;
+    if (byPath.isEmpty() && index.isEmpty())
+        return true;
     // -z puts the two paths of a rename in separate records. Tabs and newlines
     // in ordinary paths must survive both status and numstat parsing.
     const auto numbers = read(QStringList{"diff", "--numstat", "-z"} + diffFlags +
@@ -170,17 +173,19 @@ void Project::changes(Snapshot &view, const QString &prefix) const {
         }
         view.changes.append(file);
     }
-    // An agent or another Git client may change the index while a commit
-    // dialog is open. Retain the object IDs the user is currently reviewing.
-    if (hasStaged && view.root == dir.absolutePath()) {
+    if (prefix.isEmpty() && (hasStaged || !index.isEmpty())) {
+        if (index != stagedIndex())
+            return false;
         view.target = commitTarget();
         const auto oid = head == "(initial)" ? QByteArray{} : head.toLatin1();
         const auto label = view.target.ref.isEmpty() ? head.left(8)
             : gitName(QByteArrayView(view.target.ref).sliced(QByteArrayLiteral("refs/heads/").size()));
         if (view.target.oid != oid || view.branch != label)
             throw Failure{QCoreApplication::translate("Repository", "分支或 HEAD 已更改，请刷新并重新确认提交目标。")};
-        view.index = stagedIndex();
+        if (hasStaged)
+            view.index = index;
     }
+    return true;
 }
 
 void Project::commits(Snapshot &view) const {
@@ -203,7 +208,15 @@ void Project::scan(Snapshot &view) {
     if (!view.root.isEmpty()) {
         QString prefix = QDir(view.root).relativeFilePath(dir.absolutePath());
         prefix = prefix == "." ? QString() : prefix + '/';
-        changes(view, prefix);
+        if (!changes(view, prefix)) {
+            // Allow one retry for a concurrent staging operation. Never
+            // publish an inconsistent list if the index keeps changing.
+            view.changes.clear();
+            if (!changes(view, prefix)) {
+                view.changes.clear();
+                throw Failure{QCoreApplication::translate("Repository", "暂存区为空或已更改，请刷新并确认后再提交。")};
+            }
+        }
         commits(view);
     } else if (program.isEmpty()) {
         throw Failure{QCoreApplication::translate("Repository", "未找到 Git，请检查 PATH。")};

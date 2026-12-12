@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -286,6 +287,54 @@ private slots:
         QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
         QVERIFY(!findChange(repo, "item.txt")["staged"].toBool());
     }
+
+    void literalDetachedBranch() {
+        seed();
+        git({"switch", "-c", "(detached)"});
+        QVERIFY(save(project + "/outside.txt", "edit\n"));
+        git({"add", "outside.txt"});
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QCOMPARE(repo.branch(), "(detached)");
+    }
+
+#ifdef Q_OS_UNIX
+    void indexChangesDuringScan() {
+        seed();
+        QVERIFY(save(project + "/outside.txt", "reviewed\n"));
+        git({"add", "outside.txt"});
+        QVERIFY(save(project + "/src/item.txt", "late\n"));
+
+        // Stage a second path between porcelain status and the end of the scan.
+        const auto original = QStandardPaths::findExecutable("git");
+        const auto wrapper = temp.filePath("git");
+        QVERIFY(save(wrapper, R"(#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = for-each-ref ]; then
+        "$RELAY_TEST_GIT" add -- src/item.txt || exit 1
+    fi
+done
+exec "$RELAY_TEST_GIT" "$@"
+)"));
+        QVERIFY(QFile::setPermissions(wrapper, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] {
+            qputenv("PATH", path);
+            qunsetenv("RELAY_TEST_GIT");
+        });
+        qputenv("RELAY_TEST_GIT", QFile::encodeName(original));
+        qputenv("PATH", QFile::encodeName(temp.path()) + ':' + path);
+        Repository repo;
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        QCOMPARE(git({"diff", "--cached", "--name-only"}), "outside.txt\nsrc/item.txt\n");
+        QVERIFY(findChange(repo, "outside.txt")["staged"].toBool());
+        QVERIFY(findChange(repo, "src/item.txt")["staged"].toBool());
+    }
+#endif
 
     void staleCommitTarget_data() {
         QTest::addColumn<QString>("operation");
