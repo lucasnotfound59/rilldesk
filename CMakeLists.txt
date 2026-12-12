@@ -85,3 +85,5 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(tests)
 endif()
+
+target_sources(relay_core PRIVATE src/filetree.cpp src/filetree.h)
