@@ -2,24 +2,18 @@
 #include <QDir>
 #include <QRegularExpression>
 #include <QStandardPaths>
-#ifdef Q_OS_UNIX
-#include <signal.h>
-#endif
 
 Command::Command(const QString &directory, QObject *parent) : QObject(parent), directory(directory) {
     process.setWorkingDirectory(directory);
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.setStandardInputFile(QProcess::nullDevice());
-#ifdef Q_OS_UNIX
-    process.setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
-#endif
     update.setInterval(50);
     update.setSingleShot(true);
     connect(&update, &QTimer::timeout, this, &Command::outputChanged);
     connect(&process, &QProcess::readyRead, this, &Command::drain);
     connect(&process, &QProcess::started, this, [this] {
         if (status == "stopping")
-            killProcess();
+            process.killTree();
     });
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
@@ -38,10 +32,6 @@ Command::Command(const QString &directory, QObject *parent) : QObject(parent), d
 
 Command::~Command() {
     process.disconnect(this);
-    if (process.state() != QProcess::NotRunning) {
-        killProcess();
-        process.waitForFinished(1500);
-    }
 }
 
 void Command::clear() {
@@ -100,19 +90,11 @@ void Command::drain() {
         update.start();
 }
 
-void Command::killProcess() {
-#ifdef Q_OS_UNIX
-    if (const auto pid = process.processId(); pid > 0)
-        ::kill(-pid, SIGKILL);
-#endif
-    process.kill();
-}
-
 void Command::stop() {
     if (status != "running")
         return;
     status = "stopping";
     emit changed();
     if (process.state() == QProcess::Running)
-        killProcess();
+        process.killTree();
 }

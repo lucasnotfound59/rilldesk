@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QProcess>
+#include "taskprocess.h"
 #include <QStringDecoder>
 #include <QTimer>
 
@@ -31,14 +31,13 @@ signals:
 
 private:
     void drain();
-    void killProcess();
     void fail(const QString &text);
     const QString directory;
     QString status = "idle";
     QString line;
     QString buffer;
     int result = 0;
-    QProcess process;
+    TaskProcess process;
     QTimer update;
     QStringDecoder decoder{QStringDecoder::Utf8};
 };
