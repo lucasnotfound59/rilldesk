@@ -236,12 +236,14 @@ void Workbench::worktreeCreated(const QString &path, const QString &source) {
         const auto row = item.toMap();
         if (row.value("path").toString() == source) {
             const auto tab = store.createWorkspace(row.value("project").toLongLong(), "Codex", QFileInfo(path).fileName(), path);
-            if (source == directory())
-                select(tab);
-            else {
-                refreshNavigation();
+            if (!tab)
+                break;
+            // Only the form which submitted this operation may choose to
+            // navigate. A dismissed form must not steal a different tab's focus.
+            refreshNavigation();
+            emit worktreeAdded(tab);
+            if (active != tab)
                 emit notice(tr("已添加工作树 %1").arg(QDir::toNativeSeparators(path)));
-            }
             return;
         }
     }

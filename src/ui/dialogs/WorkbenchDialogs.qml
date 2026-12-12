@@ -12,6 +12,12 @@ Popup {
     readonly property var desk: shell.desk
     readonly property var current: shell.current
     property string page: ""
+    property var targetSession
+    readonly property bool sameSession: current.id === targetSession
+    onSameSessionChanged: {
+        if (visible && !sameSession && ["permission", "model", "rename", "commit", "worktree"].includes(page))
+            close()
+    }
     readonly property var titles: ({
         history: qsTr("历史记录"), settings: qsTr("设置"), shortcuts: qsTr("键盘快捷键"),
         workspace: qsTr("新建工作区"), rename: qsTr("重命名工作区"), model: qsTr("设置模型"),
@@ -19,6 +25,7 @@ Popup {
         permission: qsTr("确认权限"), quit: qsTr("退出 Relay")
     })
     function show(key) {
+        targetSession = current.id
         page = key
         open()
         Qt.callLater(focusInput, body.item)
@@ -137,6 +144,7 @@ Popup {
                 ActionButton { text: qsTr("取消"); onClicked: dialog.close() }
                 ActionButton {
                     objectName: "confirm"
+                    enabled: confirm.quit || dialog.sameSession
                     variant: "primary"
                     implicitHeight: 34
                     text: confirm.quit ? qsTr("停止并退出") : qsTr("允许此会话")

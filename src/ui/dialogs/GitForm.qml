@@ -27,8 +27,17 @@ ColumnLayout {
     Connections {
         target: form.repo
         function onCommitted() { if (form.commit && form.submitted) form.dialog.close() }
-        function onWorktreeCreated() { if (!form.commit && form.submitted) form.dialog.close() }
         function onBusyChanged() { if (!form.repo.busy) form.submitted = false }
+    }
+    Connections {
+        target: form.dialog.desk
+        function onWorktreeAdded(session) {
+            if (!form.commit && form.submitted && form.dialog.visible && form.dialog.sameSession) {
+                const desk = form.dialog.desk
+                form.dialog.close()
+                desk.select(session)
+            }
+        }
     }
     RowLayout {
         Layout.fillWidth: true

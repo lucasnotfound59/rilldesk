@@ -54,7 +54,13 @@ ApplicationWindow {
     minimumHeight: 548
     visible: true
 
-    function choices(anchor, items, callback, menuWidth) { menu.show(anchor, items, callback, menuWidth) }
+    function choices(anchor, items, callback, menuWidth) {
+        const session = current.id
+        menu.show(anchor, items, key => {
+            if (current.id === session)
+                callback(key)
+        }, menuWidth)
+    }
     function dialog(which) { dialogs.show(which) }
     function settings() { dialog("settings") }
     function openFolder() { picker.open() }
@@ -175,6 +181,8 @@ ApplicationWindow {
     Connections {
         target: root.desk
         function onSelected() {
+            if (menu.visible)
+                menu.close()
             if (root.previousWorkspace !== root.current.workspace || root.sample.path)
                 root.closePreview()
             root.previousWorkspace = root.current.workspace

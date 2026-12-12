@@ -73,6 +73,7 @@ signals:
     void navigationChanged();
     void changesChanged();
     void selected();
+    void worktreeAdded(qint64 session);
     void notice(const QString &text);
 
 private:

@@ -5,6 +5,9 @@
 #include <QProcess>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <QThreadPool>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -116,6 +119,64 @@ struct Window {
 class RepositoryUiTests : public QObject {
     Q_OBJECT
 private slots:
+    void dismissedWorktree() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is not installed");
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        const auto project = workspace.filePath("project");
+        QVERIFY(QDir().mkpath(project));
+        QVERIFY(seed(project));
+        Language language(false, "en");
+        Workbench desk(workspace.filePath("relay.sqlite"));
+        desk.openProject(QUrl::fromLocalFile(project));
+        desk.addTab("ACP");
+        auto *repo = desk.repository();
+        const auto source = desk.current().value("id");
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        loadUi(engine, desk, language);
+        Window ui{qobject_cast<QQuickWindow *>(engine.rootObjects().value(0))};
+        QVERIFY(ui.view);
+        ui.view->resize(1400, 900);
+        QVERIFY(QTest::qWaitForWindowExposed(ui.view));
+        QTRY_VERIFY(!repo->busy());
+        QVERIFY(ui.click("worktree"));
+        QTRY_VERIFY(ui.item("branchName"));
+        QVERIFY(ui.type("branchName", "slow"));
+        auto *pool = QThreadPool::globalInstance();
+        const int threads = pool->maxThreadCount();
+        QSemaphore started, unblock;
+        const auto restore = qScopeGuard([&] {
+            unblock.release();
+            pool->waitForDone();
+            pool->setMaxThreadCount(threads);
+        });
+        pool->setMaxThreadCount(1);
+        pool->start([&] { started.release(); unblock.acquire(); });
+        QVERIFY(started.tryAcquire(1, 5000));
+        QSignalSpy created(repo, &Repository::worktreeCreated);
+        QVERIFY(ui.click("performGit"));
+        QTRY_VERIFY(repo->writing());
+        QTest::keyClick(ui.view, Qt::Key_Escape);
+        QTRY_VERIFY(!ui.item("branchName"));
+        QVERIFY(ui.click("permission"));
+        QTRY_VERIFY(ui.item("option_write"));
+        QVERIFY(ui.click("option_write"));
+        QTRY_VERIFY(ui.item("confirm"));
+        unblock.release();
+        QTRY_COMPARE(created.size(), 1);
+        QTRY_VERIFY(!repo->busy());
+        QCOMPARE(desk.current().value("id"), source);
+        QVERIFY(ui.click("confirm"));
+        QVERIFY(desk.current().value("writable").toBool());
+        const auto sibling = created.first().first().toString();
+        desk.openProject(QUrl::fromLocalFile(sibling));
+        QCOMPARE(desk.current().value("agent").toString(), "Codex");
+        QVERIFY(!desk.current().value("writable").toBool());
+        QCOMPARE(warnings.size(), 0);
+    }
+
     void workflow_data() {
         QTest::addColumn<QString>("locale");
         QTest::newRow("zh_CN") << QString("zh_CN");
