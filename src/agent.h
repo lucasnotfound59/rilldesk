@@ -20,6 +20,7 @@ public:
     virtual void start(const Turn &turn) = 0;
     virtual void interrupt() = 0;
     virtual void decide(bool accept) = 0;
+    virtual void retranslate() {}
 
 signals:
     void threadReady(const QString &thread);

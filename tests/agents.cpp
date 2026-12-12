@@ -5,7 +5,17 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTranslator>
 #include <memory>
+
+// Mark every lookup, so tests can distinguish local strings from identical CLI text.
+class MarkerTranslator final : public QTranslator {
+public:
+    bool isEmpty() const override { return false; }
+    QString translate(const char *, const char *source, const char *, int) const override {
+        return "en/" + QString::fromUtf8(source);
+    }
+};
 
 class AgentTests : public QObject {
     Q_OBJECT
@@ -21,6 +31,7 @@ class AgentTests : public QObject {
 
 private slots:
     void initTestCase() {
+        QCoreApplication::setApplicationVersion("9.8.7-test");
         QVERIFY(home.isValid());
         QVERIFY(QFileInfo::exists(fixture));
         root = home.filePath("test project");
@@ -168,6 +179,9 @@ private slots:
     }
 
     void codex() {
+        const auto version = QCoreApplication::applicationVersion();
+        const auto restoreVersion = qScopeGuard([version] { QCoreApplication::setApplicationVersion(version); });
+        QCoreApplication::setApplicationVersion({});
         auto agent = make("Codex", "codex-stream");
         QSignalSpy done(agent.get(), &Agent::finished);
         QSignalSpy answers(agent.get(), &Agent::assistant);
@@ -184,6 +198,70 @@ private slots:
         QCOMPARE(tools.at(1)[3].toString(), "output");
         QCOMPARE(tools.last()[3].toString(), "output");
         QCOMPARE(tools.last()[4].toString(), "completed");
+    }
+
+    void translateApprovals_data() {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("Codex") << "Codex";
+        QTest::newRow("Pi") << "Pi";
+        QTest::newRow("ACP") << "ACP";
+    }
+
+    void translateApprovals() {
+        QFETCH(QString, name);
+        auto agent = make(name, (name.toLower().toUtf8() + "-translate").constData());
+        QSignalSpy done(agent.get(), &Agent::finished);
+        QSignalSpy progress(agent.get(), &Agent::assistant);
+        QSignalSpy approvals(agent.get(), &Agent::approval);
+        const auto current = [&] { return approvals.last().first().toMap(); };
+        agent->retranslate();
+        QCOMPARE(approvals.size(), 0);
+        agent->start({root, name == "Codex" ? "c" : "", "hello\n世界", {}, name != "Codex",
+                      name == "Codex" ? "medium" : ""});
+        // The marker follows both requests. The second must already be in the queue.
+        QTRY_VERIFY(!progress.isEmpty() && progress.last()[1].toString() == "queued");
+        QCOMPARE(approvals.size(), 1);
+        auto expected = current();
+        QVERIFY(expected["canAccept"].toBool());
+        expected["scope"] = "en/" + expected["scope"].toString();
+        if (name == "Codex") {
+            QCOMPARE(expected["reason"].toString(), "允许一次");
+            expected["title"] = "en/请求本轮额外权限";
+        } else if (name == "Pi") {
+            QCOMPARE(expected["title"].toString(), "确认");
+            QCOMPARE(expected["detail"].toString(), "允许一次");
+            expected["reason"] = "en/" + expected["reason"].toString();
+        }
+        MarkerTranslator translator;
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        agent->retranslate();
+        QCOMPARE(approvals.size(), 2);
+        QCOMPARE(current(), expected);
+        agent->decide(true);
+        QCOMPARE(approvals.size(), 3);
+        const auto second = current();
+        const QString title = name == "Pi" ? "Pi 扩展请求确认" : name == "Codex" ? "请求修改文件" : "请求调用工具";
+        QCOMPARE(second["title"].toString(), "en/" + title);
+        QCOMPARE(second["canAccept"].toBool(), name == "Pi");
+        if (name == "Codex") {
+            QCOMPARE(second["reason"].toString(), "请求运行命令");
+            QCOMPARE(second["detail"].toString(), "en/缺少操作详情，无法批准此请求。\nfixture cwd");
+        } else {
+            QCOMPARE(second["detail"].toString(), name == "Pi" ? "请求运行命令" : "确认");
+            QVERIFY(second["reason"].toString().startsWith("en/"));
+        }
+        QVERIFY(QCoreApplication::removeTranslator(&translator));
+        agent->retranslate();
+        QCOMPARE(approvals.size(), 4);
+        QCOMPARE(current()["title"].toString(), title);
+        QCOMPARE(current()["scope"].toString(), name == "Pi" ? "确认" : "允许一次");
+        QCOMPARE(done.size(), 0);
+        agent->decide(false);
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done.first().first().toString(), "");
+        agent->retranslate();
+        QCOMPARE(approvals.size(), 5);
+        QVERIFY(current().isEmpty());
     }
 
     void failures_data() {

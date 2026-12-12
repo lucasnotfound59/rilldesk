@@ -178,35 +178,27 @@ void Pi::extensionUi(const Object &message) {
     if (method != "confirm" && method != "select" && method != "input" && method != "editor")
         return;
     const auto text = message["message"].toString();
-    if (method != "confirm" || !turn.writable || stopping() || id.isEmpty() || text.trimmed().isEmpty()
-        || !pendingConfirmation.isEmpty()) {
-        send({{"type", "extension_ui_response"}, {"id", id}, {"cancelled", true}});
+    if (method != "confirm" || !turn.writable || stopping() || id.isEmpty() || text.trimmed().isEmpty()) {
+        reply(id, {{"cancelled", true}});
         emit activity({}, "info", tr("已取消 Pi 扩展请求"), message["title"].toString(), "declined");
         return;
     }
-    pendingConfirmation = id;
-    if (const int timeout = message["timeout"].toInt(); timeout > 0) {
-        QTimer::singleShot(timeout, this, [this, id] {
-            if (pendingConfirmation == id) {
-                pendingConfirmation.clear();
-                emit approval({});
-            }
-        });
-    }
-    emit approval({{"title", message["title"].toString(tr("Pi 扩展请求确认"))}, {"detail", text},
-                   {"reason", tr("由 Pi 扩展发起，确认后的行为由该扩展决定。")},
-                   {"canAccept", true}, {"scope", tr("确认")}});
+    if (const int timeout = message["timeout"].toInt(); timeout > 0)
+        QTimer::singleShot(timeout, this, [this, id] { resolved(id); });
+    const auto card = [title = message["title"], text] {
+        return QVariantMap{{"title", title.toString(tr("Pi 扩展请求确认"))}, {"detail", text},
+                           {"reason", tr("由 Pi 扩展发起，确认后的行为由该扩展决定。")}, {"scope", tr("确认")}};
+    };
+    ask(id, card, {{"confirmed", true}}, {{"confirmed", false}}, {{"cancelled", true}});
 }
 
-void Pi::decide(bool accept) {
-    if (pendingConfirmation.isEmpty())
-        return;
-    send({{"type", "extension_ui_response"}, {"id", pendingConfirmation}, {"confirmed", accept}});
-    pendingConfirmation.clear();
-    emit approval({});
+void Pi::reply(const QJsonValue &id, const Object &payload) {
+    Object message = payload;
+    message.insert("type", "extension_ui_response");
+    message.insert("id", id);
+    send(message);
 }
 
 void Pi::cancel() {
-    decide(false);
     send({{"id", "abort"}, {"type", "abort"}});
 }
