@@ -68,6 +68,7 @@ QVariantMap Workbench::describe(QVariantMap row) const {
     row["approval"] = approval;
     row["busy"] = conversations.busy(id);
     row["stopping"] = conversations.stopping(id);
+    row["saving"] = conversations.saving(id);
     row["updated"] = relativeTime(row.value("updated").toLongLong());
     if (row.value("title").toString().isEmpty())
         row["title"] = tr("新工作区");

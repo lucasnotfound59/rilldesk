@@ -1,11 +1,13 @@
 #pragma once
 #include <QCoreApplication>
+#include <QMap>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QVariant>
 #include <functional>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 struct Message {
     qint64 id = 0;
@@ -16,7 +18,18 @@ struct Message {
     qint64 time = 0;
 };
 
-// All identifiers are durable. Closing a tab and archiving a workspace never delete a message.
+// Rows are ordered by their arrival in one turn. A new row's negative ID
+// is local to the turn until the transaction assigns a durable SQLite ID.
+struct TurnChanges {
+    QMap<int, Message> messages;
+    std::optional<QString> thread;
+    std::optional<QString> patch;
+    std::optional<bool> success;
+
+    bool empty() const { return messages.isEmpty() && !thread && !patch && !success; }
+};
+
+// Closing a tab and archiving a workspace never delete a message.
 class Store : public QObject {
     Q_OBJECT
 public:
@@ -42,15 +55,12 @@ public:
 
     bool saveDraft(qint64 session, const QString &text);
     void configure(qint64 session, const QString &model, const QString &effort, bool writable);
-    void setThread(qint64 session, const QString &thread);
-    void setPatch(qint64 session, const QString &patch);
     QString patch(qint64 session) const;
     void resolveExample(qint64 session);
     Message beginTurn(qint64 session, const QString &prompt);
-    void endTurn(qint64 session, bool succeeded);
+    bool saveTurn(qint64 session, TurnChanges &changes, bool retry);
     Message addMessage(qint64 session, const QString &kind, const QString &body,
                        const QString &details = {}, const QString &state = {}, qint64 time = 0);
-    void updateMessage(const Message &msg);
     QList<Message> history(qint64 session, qint64 edge, int count, bool after = false) const;
     static QString demoPatch();
 
@@ -61,7 +71,8 @@ signals:
 private:
     QSqlQuery query(const QString &sql, const QVariantList &values = {}) const;
     QVariantList rows(const QString &sql, const QVariantList &values = {}) const;
-    bool transaction(const std::function<void()> &operation);
+    bool transaction(const std::function<void()> &operation, bool reportFailure = true);
+    void setPatch(qint64 session, const QString &patch);
     void migrate();
     qint64 addProject(const QString &name, const QString &path, bool demo);
     qint64 insertWorkspace(qint64 project, const QString &title, const QString &agent,

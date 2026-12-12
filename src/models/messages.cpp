@@ -108,6 +108,15 @@ void Messages::append(const Message &msg) {
     emit tailChanged();
 }
 
+void Messages::assigned(qint64 temporary, qint64 durable) {
+    for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+        if (it->id == temporary) {
+            it->id = durable;
+            return;
+        }
+    }
+}
+
 void Messages::change(const Message &msg) {
     for (int i = rows.size() - 1; i >= 0; --i) {
         if (rows.at(i).id == msg.id) {

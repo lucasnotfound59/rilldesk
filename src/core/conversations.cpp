@@ -1,5 +1,7 @@
 #include "conversations.h"
 #include "agents/demo/demo.h"
+#include <QDateTime>
+#include <utility>
 
 Conversations::Conversations(Store &store) : store(store), timeline(store) {
     updateTimer.setSingleShot(true);
@@ -8,14 +10,20 @@ Conversations::Conversations(Store &store) : store(store), timeline(store) {
     patchTimer.setSingleShot(true);
     patchTimer.setInterval(300);
     connect(&patchTimer, &QTimer::timeout, this, &Conversations::savePatches);
+    retryTimer.setSingleShot(true);
+    retryTimer.setInterval(250);
+    connect(&retryTimer, &QTimer::timeout, this, &Conversations::retry);
 }
 
 Conversations::~Conversations() {
     flush();
     savePatches();
+    retry();
     for (auto &run : runs) {
-        run.adapter->disconnect(this);
-        delete run.adapter;
+        if (run.adapter) {
+            run.adapter->disconnect(this);
+            delete run.adapter;
+        }
     }
 }
 
@@ -23,6 +31,19 @@ void Conversations::select(qint64 session, qint64 match, int offset) {
     flush();
     active = session;
     timeline.select(active, match, offset);
+    const auto it = runs.constFind(active);
+    if (it == runs.cend())
+        return;
+    // Keep a pending tail visible if the history window is reloaded before a retry.
+    for (const auto &msg : it->writes.messages) {
+        if (msg.id < 0)
+            timeline.append(msg);
+        else
+            timeline.change(msg);
+    }
+    if (it->writes.patch)
+        emit patchChanged(active, *it->writes.patch);
+    retry();
 }
 
 QVariantMap Conversations::approval(qint64 id) const {
@@ -42,22 +63,27 @@ void Conversations::append(qint64 session, const Message &message) {
 void Conversations::update(qint64 session, const QString &id, const QString &kind, const QString &body,
                            const QString &details, const QString &state, bool delta) {
     auto &run = runs[session];
-    auto existing = run.items.find(id);
-    if (existing == run.items.end()) {
+    const int index = run.index.value(id, -1);
+    if (index < 0) {
         if (kind == "assistant" && body.isEmpty())
             return;
-        auto message = store.addMessage(session, kind, body, details, state);
-        run.items.insert(id, message);
-        append(session, message);
+        const int pos = run.items.size();
+        if (!id.isEmpty())
+            run.index.insert(id, pos);
+        run.items.append({-1LL - pos, kind, body, details, state, QDateTime::currentMSecsSinceEpoch()});
+        run.writes.messages.insert(pos, run.items.last());
+        append(session, run.items.last());
+        persist(session);
         return;
     }
+    auto &existing = run.items[index];
     if (delta)
-        existing->body += body;
+        existing.body += body;
     else if (!body.isEmpty())
-        existing->body = body;
-    existing->state = state;
-    existing->details = details;
-    run.dirty.insert(id);
+        existing.body = body;
+    existing.state = state;
+    existing.details = details;
+    run.dirty.insert(index);
     if (!updateTimer.isActive())
         updateTimer.start();
 }
@@ -65,13 +91,16 @@ void Conversations::update(qint64 session, const QString &id, const QString &kin
 void Conversations::flush() {
     updateTimer.stop();
     for (auto it = runs.begin(); it != runs.end(); ++it) {
-        for (const auto &key : std::as_const(it->dirty)) {
-            const auto &msg = it->items[key];
-            store.updateMessage(msg);
+        if (it->dirty.isEmpty())
+            continue;
+        for (const int index : std::as_const(it->dirty)) {
+            const auto &msg = it->items.at(index);
+            it->writes.messages.insert(index, msg);
             if (active == it.key())
                 timeline.change(msg);
         }
         it->dirty.clear();
+        persist(it.key());
     }
 }
 
@@ -80,10 +109,47 @@ void Conversations::savePatches() {
     for (auto it = runs.begin(); it != runs.end(); ++it) {
         if (!it->pendingPatch)
             continue;
-        const auto patch = *it->pendingPatch;
-        it->pendingPatch.reset();
-        store.setPatch(it.key(), patch);
-        emit patchChanged(it.key(), patch);
+        it->writes.patch = std::exchange(it->pendingPatch, std::nullopt);
+        emit patchChanged(it.key(), *it->writes.patch);
+        persist(it.key());
+    }
+}
+
+void Conversations::persist(qint64 session, bool force) {
+    auto &run = runs[session];
+    // On completion, flush the last text, patch, and outcome together.
+    if (run.writes.empty() || (!force && (run.retrying || !run.adapter)))
+        return;
+    if (!store.saveTurn(session, run.writes, run.retrying)) {
+        run.retrying = true;
+        if (!retryTimer.isActive())
+            retryTimer.start();
+        return;
+    }
+    for (auto it = run.writes.messages.cbegin(); it != run.writes.messages.cend(); ++it) {
+        auto &id = run.items[it.key()].id;
+        if (id < 0) {
+            if (active == session)
+                timeline.assigned(id, it->id);
+            id = it->id;
+        }
+    }
+    const bool complete = run.writes.success.has_value();
+    run.writes = {};
+    run.retrying = false;
+    if (complete) {
+        runs.remove(session);
+        emit changed(session);
+        emit finished(session);
+    }
+}
+
+void Conversations::retry() {
+    retryTimer.stop();
+    const auto sessions = runs.keys();
+    for (const auto session : sessions) {
+        if (runs.contains(session) && runs[session].retrying)
+            persist(session, true);
     }
 }
 
@@ -92,18 +158,15 @@ void Conversations::attach(Agent *adapter) {
     adapter->setParent(this);
     runs[session].adapter = adapter;
     connect(adapter, &Agent::threadReady, this, [this, session](const QString &thread) {
-        store.setThread(session, thread);
+        runs[session].writes.thread = thread;
+        persist(session);
     });
     connect(adapter, &Agent::assistant, this, [this, session](const QString &id, const QString &text, bool done) {
         update(session, "message/" + id, "assistant", text, {}, done ? "completed" : "running", !done);
     });
     connect(adapter, &Agent::activity, this, [this, session](const QString &id, const QString &kind,
             const QString &label, const QString &details, const QString &state) {
-        if (id.isEmpty()) {
-            append(session, store.addMessage(session, kind, label, details, state));
-            return;
-        }
-        update(session, "activity/" + id, kind, label, details, state);
+        update(session, id.isEmpty() ? QString() : "activity/" + id, kind, label, details, state);
     });
     connect(adapter, &Agent::diff, this, [this, session](const QString &patch) {
         runs[session].pendingPatch = patch;
@@ -121,6 +184,10 @@ void Conversations::attach(Agent *adapter) {
 }
 
 bool Conversations::start(Agent *adapter, const Turn &turn) {
+    if (busy(active)) {
+        delete adapter;
+        return false;
+    }
     if (timeline.hasLater())
         timeline.latest();
     const auto prompt = store.beginTurn(active, turn.prompt);
@@ -136,24 +203,29 @@ bool Conversations::start(Agent *adapter, const Turn &turn) {
 
 void Conversations::complete(qint64 session, const QString &error, bool stopped) {
     auto &run = runs[session];
-    for (auto it = run.items.begin(); it != run.items.end(); ++it) {
-        if (it->state == "running" || it->state == "inProgress") {
-            it->state = stopped ? "interrupted" : error.isEmpty() ? "completed" : "failed";
-            run.dirty.insert(it.key());
+    run.adapter->disconnect(this);
+    run.adapter->deleteLater();
+    run.adapter = nullptr;
+    run.stopping = true;
+    run.approval.clear();
+    for (int i = 0; i < run.items.size(); ++i) {
+        auto &msg = run.items[i];
+        if (msg.state == "running" || msg.state == "inProgress") {
+            msg.state = stopped ? "interrupted" : error.isEmpty() ? "completed" : "failed";
+            run.dirty.insert(i);
         }
     }
     flush();
     savePatches();
-    auto *adapter = runs.take(session).adapter;
-    adapter->disconnect(this);
-    adapter->deleteLater();
     if (!error.isEmpty())
-        append(session, store.addMessage(session, "error", error));
+        update(session, {}, "error", error, {}, {});
     else if (stopped)
-        append(session, store.addMessage(session, "info", tr("已停止生成")));
-    store.endTurn(session, error.isEmpty() && !stopped);
-    emit changed(session);
-    emit finished(session);
+        update(session, {}, "info", tr("已停止生成"), {}, {});
+    run.writes.success = error.isEmpty() && !stopped;
+    // Keep this turn reserved until its final reply and resume ID are durable.
+    persist(session, true);
+    if (busy(session))
+        emit changed(session);
 }
 
 void Conversations::decide(bool accepted) {
@@ -170,17 +242,23 @@ void Conversations::decide(bool accepted) {
     if (request.isEmpty() || stopping(active) || (accepted && !request.value("canAccept", true).toBool()))
         return;
     runs[active].approval.clear();
-    append(active, store.addMessage(active, "approval", accepted ? tr("已允许请求") : tr("已拒绝请求"),
-           request.value("detail").toString(), accepted ? "completed" : "declined"));
+    update(active, {}, "approval", accepted ? tr("已允许请求") : tr("已拒绝请求"),
+           request.value("detail").toString(), accepted ? "completed" : "declined");
     emit changed(active);
     runs[active].adapter->decide(accepted);
 }
 
 void Conversations::retranslate() {
     for (const auto &run : std::as_const(runs))
-        run.adapter->retranslate();
-    flush();
+        if (run.adapter)
+            run.adapter->retranslate();
     timeline.retranslate();
+    flush();
+    const auto it = runs.constFind(active);
+    if (it != runs.cend()) {
+        for (const auto &msg : it->writes.messages)
+            timeline.change(msg);
+    }
 }
 
 void Conversations::stop() {

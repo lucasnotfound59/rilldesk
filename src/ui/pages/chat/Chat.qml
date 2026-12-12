@@ -114,7 +114,8 @@ Item {
                         LabelText {
                             size: 13
                             color: T.muted
-                            text: chat.current.stopping ? qsTr("正在停止…") : qsTr("%1 正在工作…").arg(chat.current.agent)
+                            text: chat.current.saving ? qsTr("等待保存会话…") : chat.current.stopping
+                                ? qsTr("正在停止…") : qsTr("%1 正在工作…").arg(chat.current.agent)
                         }
                     }
                 }

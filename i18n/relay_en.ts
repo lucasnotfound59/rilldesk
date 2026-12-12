@@ -137,6 +137,10 @@
         <translation>Load newer messages</translation>
     </message>
     <message>
+        <source>等待保存会话…</source>
+        <translation>Waiting to save the conversation…</translation>
+    </message>
+    <message>
         <source>正在停止…</source>
         <translation>Stopping…</translation>
     </message>

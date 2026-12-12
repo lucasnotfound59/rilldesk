@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QElapsedTimer>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -43,6 +44,13 @@ static bool click(QQuickWindow *win, const QString &name) {
 static QString field(Messages *messages, int row, const QByteArray &name) {
     return messages->index(row).data(messages->roleNames().key(name)).toString();
 }
+
+class StreamFixture final : public Agent {
+public:
+    void start(const Turn &) override {}
+    void interrupt() override { emit finished({}, true); }
+    void decide(bool) override {}
+};
 
 class Tests final : public QObject {
     Q_OBJECT
@@ -256,6 +264,110 @@ private slots:
         QCOMPARE(desk.current()["id"].toLongLong(), 2);
         desk.select(first);
         QCOMPARE(desk.current()["draft"].toString(), "keep me");
+    }
+
+    void retryStream_data() {
+        QTest::addColumn<bool>("firstInsert");
+        QTest::newRow("insert locked") << true;
+        QTest::newRow("update locked") << false;
+    }
+
+    void retryStream() {
+        QFETCH(bool, firstInsert);
+        const auto path = workspace.filePath(QString("stream-%1.sqlite").arg(firstInsert));
+        qint64 id = 0;
+        const auto removeLock = qScopeGuard([] { QSqlDatabase::removeDatabase("stream-lock"); });
+        {
+            Store store(path);
+            id = store.openProject(workspace.path(), "test");
+            Conversations run(store);
+            run.select(id);
+            QSignalSpy warnings(&store, &Store::failure);
+            QSignalSpy patches(&run, &Conversations::patchChanged);
+            auto *agent = new StreamFixture;
+            QVERIFY(run.start(agent, {workspace.path(), {}, "hello"}));
+            if (!firstInsert)
+                emit agent->assistant("a", "before lock", false);
+
+            auto other = QSqlDatabase::addDatabase("QSQLITE", "stream-lock");
+            other.setDatabaseName(path);
+            QVERIFY(other.open());
+            QSqlQuery lock(other);
+            QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+            emit agent->threadReady("resume-123");
+            emit agent->assistant("a", "partial", false);
+            emit agent->activity("t", "edit", "edit", "in progress", "running");
+            emit agent->activity({}, "info", "unkeyed", {}, "completed");
+            emit agent->diff("first patch");
+            QTRY_COMPARE(patches.count(), 1);
+            emit agent->approval({{"detail", "request"}});
+            run.decide(true);
+            emit agent->assistant("a", "final reply", true);
+            emit agent->activity("t", "edit", "edit", "done", "completed");
+            emit agent->diff("last patch");
+            emit agent->finished({}, false);
+            QCOMPARE(patches.last().at(1).toString(), "last patch");
+            QCOMPARE(run.messages()->rowCount(), 5);
+            QCOMPARE(field(run.messages(), 1, "body"), "final reply");
+            QCOMPARE(field(run.messages(), 2, "details"), "done");
+            QCOMPARE(field(run.messages(), 4, "details"), "request");
+            QCOMPARE(warnings.size(), 1);
+            QVERIFY(run.saving(id));
+            run.retranslate();
+            QCOMPARE(field(run.messages(), 1, "body"), "final reply");
+            run.select(id);
+            QCOMPARE(run.messages()->rowCount(), 5);
+            QCOMPARE(field(run.messages(), 2, "details"), "done");
+            QVERIFY(lock.exec("ROLLBACK"));
+            QTRY_COMPARE(store.session(id).value("thread").toString(), "resume-123");
+            QTRY_VERIFY(!run.busy(id));
+            QCOMPARE(store.patch(id), "last patch");
+            QCOMPARE(store.session(id).value("status").toString(), "review");
+            QCOMPARE(run.messages()->rowCount(), 5);
+        }
+        Store reopened(path);
+        QCOMPARE(reopened.session(id).value("thread").toString(), "resume-123");
+        QCOMPARE(reopened.patch(id), "last patch");
+        const auto messages = reopened.history(id, 0, 100);
+        QCOMPARE(messages.size(), 5);
+        QCOMPARE(messages.at(1).body, "final reply");
+        QCOMPARE(messages.at(1).state, "completed");
+        QCOMPARE(messages.at(2).details, "done");
+        QCOMPARE(messages.at(3).body, "unkeyed");
+        QCOMPARE(messages.at(4).details, "request");
+    }
+
+    void retryBeforeCompletion() {
+        // A read transaction allows BEGIN IMMEDIATE and INSERT but blocks COMMIT.
+        const auto path = workspace.filePath("reader.sqlite");
+        Store store(path);
+        const auto id = store.openProject(workspace.path(), "reader");
+        Conversations run(store);
+        run.select(id);
+        auto *agent = new StreamFixture;
+        QVERIFY(run.start(agent, {workspace.path(), {}, "hello"}));
+        const auto removeLock = qScopeGuard([] { QSqlDatabase::removeDatabase("reader-lock"); });
+        auto reader = QSqlDatabase::addDatabase("QSQLITE", "reader-lock");
+        reader.setDatabaseName(path);
+        QVERIFY(reader.open());
+        QSqlQuery lock(reader);
+        QVERIFY(lock.exec("BEGIN"));
+        QVERIFY(lock.exec("SELECT id FROM messages"));
+        QVERIFY(lock.next());
+        emit agent->assistant("a", "start", false);
+        emit agent->assistant("b", "second", true);
+        QCOMPARE(store.history(id, 0, 10).size(), 1);
+        lock.finish();
+        QVERIFY(lock.exec("ROLLBACK"));
+        QTRY_COMPARE(store.history(id, 0, 10).size(), 3);
+        emit agent->assistant("a", " after retry", false);
+        emit agent->finished({}, false);
+        QVERIFY(!run.busy(id));
+        QCOMPARE(field(run.messages(), 1, "body"), "start after retry");
+        const auto history = store.history(id, 0, 10);
+        QCOMPARE(history.size(), 3);
+        QCOMPARE(history.at(1).body, "start after retry");
+        QCOMPARE(history.at(2).body, "second");
     }
 
     void tabHistory() {

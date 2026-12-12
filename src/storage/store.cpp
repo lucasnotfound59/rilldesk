@@ -1,5 +1,6 @@
 #include "store.h"
 #include <QDateTime>
+#include <QScopeGuard>
 #include <QSqlError>
 #include <QSqlRecord>
 #include <QUuid>
@@ -77,7 +78,7 @@ QVariantList Store::rows(const QString &sql, const QVariantList &values) const {
     return result;
 }
 
-bool Store::transaction(const std::function<void()> &operation) {
+bool Store::transaction(const std::function<void()> &operation, bool reportFailure) {
     Q_ASSERT(!inTransaction);
     inTransaction = true;
     try {
@@ -91,7 +92,8 @@ bool Store::transaction(const std::function<void()> &operation) {
         inTransaction = false;
         if (!ready)
             throw;
-        emit failure(QString::fromUtf8(error.what()));
+        if (reportFailure)
+            emit failure(QString::fromUtf8(error.what()));
         return false;
     }
 }
@@ -250,10 +252,6 @@ void Store::configure(qint64 session, const QString &model, const QString &effor
     query("UPDATE sessions SET model=?,effort=?,writable=? WHERE id=?", {model, effort, writable, session});
 }
 
-void Store::setThread(qint64 session, const QString &thread) {
-    query("UPDATE sessions SET thread=? WHERE id=?", {thread, session});
-}
-
 void Store::setPatch(qint64 session, const QString &patch) {
     query("UPDATE sessions SET patch=? WHERE id=?", {patch, session});
 }
@@ -278,11 +276,36 @@ Message Store::beginTurn(qint64 session, const QString &prompt) {
     return ok ? result : Message{};
 }
 
-void Store::endTurn(qint64 session, bool succeeded) {
-    query("UPDATE sessions SET updated=? WHERE id=?", {now(), session});
-    if (succeeded)
-        query("UPDATE workspaces SET status='review' WHERE status='open' AND id="
-              "(SELECT workspace FROM sessions WHERE id=?)", {session});
+bool Store::saveTurn(qint64 session, TurnChanges &changes, bool retry) {
+    // Let the event loop schedule retries. Waiting once per streamed event
+    // would block the UI and prevent the agent's stdout from being drained.
+    query("PRAGMA busy_timeout = 0");
+    const auto restore = qScopeGuard([this] { query("PRAGMA busy_timeout = 75"); });
+    auto rows = changes.messages;
+    const bool ok = transaction([&] {
+        if (changes.thread)
+            query("UPDATE sessions SET thread=? WHERE id=?", {*changes.thread, session});
+        if (changes.patch)
+            setPatch(session, *changes.patch);
+        for (auto &msg : rows) {
+            if (msg.id < 0) {
+                msg = addMessage(session, msg.kind, msg.body, msg.details, msg.state, msg.time);
+            } else {
+                query("UPDATE messages SET body=?, details=?, state=? WHERE id=? AND session=?",
+                      {msg.body, msg.details, msg.state, msg.id, session});
+            }
+        }
+        if (changes.success) {
+            query("UPDATE sessions SET updated=? WHERE id=?", {now(), session});
+            if (*changes.success)
+                query("UPDATE workspaces SET status='review' WHERE status='open' AND id="
+                      "(SELECT workspace FROM sessions WHERE id=?)", {session});
+        }
+    }, !retry);
+    // Even COMMIT can fail with a concurrent reader. Publish IDs only after it succeeds.
+    if (ok)
+        changes.messages = std::move(rows);
+    return ok;
 }
 
 Message Store::addMessage(qint64 session, const QString &kind, const QString &body, const QString &details,
@@ -292,11 +315,6 @@ Message Store::addMessage(qint64 session, const QString &kind, const QString &bo
     auto q = query("INSERT INTO messages(session,kind,body,details,state,time) VALUES (?,?,?,?,?,?)",
                    {session, kind, body, details, state, time});
     return {q.lastInsertId().toLongLong(), kind, body, details, state, time};
-}
-
-void Store::updateMessage(const Message &msg) {
-    query("UPDATE messages SET body=?, details=?, state=? WHERE id=?",
-          {msg.body, msg.details, msg.state, msg.id});
 }
 
 QList<Message> Store::history(qint64 session, qint64 edge, int count, bool after) const {

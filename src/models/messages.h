@@ -22,6 +22,7 @@ public:
     void retranslate();
     void append(const Message &msg);
     void change(const Message &msg);
+    void assigned(qint64 temporary, qint64 durable);
     Q_INVOKABLE int earlier();
     Q_INVOKABLE void later();
     Q_INVOKABLE void latest() { select(selected); }
