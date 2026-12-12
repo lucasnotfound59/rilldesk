@@ -678,19 +678,25 @@ private slots:
     }
 
     void replacedConfirmation_data() {
+        QTest::addColumn<QString>("agent");
         QTest::addColumn<QString>("button");
-        QTest::newRow("approve") << QString("approve");
-        QTest::newRow("decline") << QString("decline");
+        for (const auto &agent : {QString("Pi"), QString("Codex")}) {
+            QTest::newRow(qPrintable(agent + " approve")) << agent << QString("approve");
+            QTest::newRow(qPrintable(agent + " decline")) << agent << QString("decline");
+        }
     }
 
     void replacedConfirmation() {
+        QFETCH(QString, agent);
         QFETCH(QString, button);
         Language language(false, "en");
         Workbench desk(":memory:");
         desk.openProject(QUrl::fromLocalFile(workspace.path()));
-        desk.addTab("Pi");
-        desk.configure("", true);
-        desk.profiles()->save("Pi", fixture);
+        if (agent == "Pi") {
+            desk.addTab(agent);
+            desk.configure("", true);
+        }
+        desk.profiles()->save(agent, fixture);
         QQmlApplicationEngine engine;
         loadUi(engine, desk, language);
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
@@ -706,8 +712,8 @@ private slots:
         const auto point = action->mapToScene(action->boundingRect().center()).toPoint();
         QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
         QVERIFY(action->property("down").toBool());
-        QSignalSpy replacement(&desk, &Workbench::currentChanged);
-        QTRY_VERIFY(!replacement.isEmpty());
+        const auto pressed = desk.current()["approvalRevision"];
+        QTRY_VERIFY(desk.current()["approvalRevision"] != pressed);
         QCOMPARE(detail(), "Same action");
         QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point);
         QVERIFY(desk.current()["waiting"].toBool());

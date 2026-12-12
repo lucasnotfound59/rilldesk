@@ -93,6 +93,17 @@ int main(int argc, char **argv) {
     } else if (prompt == "invalid-json") {
         std::cout << "malformed" << std::endl;
         return 0;
+    } else if (prompt == "approve" || prompt == "decline") {
+        const Object request{{"threadId", "t1"}, {"turnId", "r1"}, {"command", "Same action"}};
+        for (int id : {1, 2})
+            sendMessage({{"method", "item/commandExecution/requestApproval"}, {"id", id}, {"params", request}});
+        QThread::msleep(1200);
+        event("serverRequest/resolved", {{"requestId", 1}});
+        const auto reply = receive();
+        if (reply["id"].toInt() != 2 || reply["result"].toObject()["decision"] !=
+            (prompt == "approve" ? "accept" : "decline"))
+            return 14;
+        turn["status"] = "completed";
     } else if (prompt == "stream" || prompt == "resume") {
         if (resume != (prompt == "resume"))
             return 10;
