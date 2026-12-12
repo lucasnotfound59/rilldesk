@@ -16,6 +16,7 @@ src/
 │   ├── stdioagent.*       握手、超时、审批与中断
 │   ├── jsonrpcagent.*     请求关联、通知和服务端请求
 │   ├── agentprogram.*     可执行文件与 Node.js 入口解析
+│   ├── editpatches.*      Pi 与 ACP 工具变更的逐文件归并
 │   ├── codex/             Codex App Server
 │   ├── pi/                Pi RPC
 │   ├── acp/               Agent Client Protocol

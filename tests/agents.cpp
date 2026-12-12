@@ -1,4 +1,5 @@
 #include "core/agentregistry.h"
+#include "rendering/diff/review.h"
 #include "transport/stdiotransport.h"
 
 #include <QDir>
@@ -198,6 +199,42 @@ private slots:
         QTRY_COMPARE(done.size(), 1);
         QCOMPARE(done.first().first().toString(), "");
         QCOMPARE(ready.size(), 0);
+    }
+
+    void editDiff_data() {
+        QTest::addColumn<QString>("adapter");
+        QTest::newRow("Pi") << "Pi";
+        QTest::newRow("ACP") << "ACP";
+    }
+
+    void editDiff() {
+        QFETCH(QString, adapter);
+        auto agent = make(adapter, (adapter.toLower().toUtf8() + "-edit").constData());
+        QSignalSpy patches(agent.get(), &Agent::diff);
+        QSignalSpy done(agent.get(), &Agent::finished);
+        agent->start({root, {}, "hello\n世界", {}, true});
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done.first().first().toString(), "");
+        QVERIFY(!patches.isEmpty());
+        const auto diff = patches.last().first().toString();
+        Review::Patch patch(diff);
+        QCOMPARE(patch.changes().size(), 3);
+        const auto text = patch.inspect("a/文 件.txt").value("text").toString();
+        QVERIFY(text.contains("-old\n+new\n"));
+        QVERIFY(text.contains("+last\n"));
+        QVERIFY(patch.inspect("failed").isEmpty());
+        QVERIFY(!patch.inspect("second").isEmpty());
+        QVERIFY(patch.inspect("large.txt")["truncated"].toBool());
+        QVERIFY(patch.inspect("large.txt")["lines"].toList().size() <= Review::previewLines);
+        if (adapter == "Pi") {
+            QVERIFY(text.contains("@@ -13,1 +13,1 @@"));
+            QVERIFY(!text.contains("display-only"));
+        } else {
+            QVERIFY(patch.inspect("second")["text"].toString().contains("--- /dev/null\n+++ b/second\n"));
+            QVERIFY(text.contains("+last\n same\n-old2\n+new2\n"));
+            QVERIFY(!text.contains("-same\n"));
+            QVERIFY(!text.contains("+end\n"));
+        }
     }
 
     void titleOnlyApproval() {

@@ -48,7 +48,7 @@ static void recordCancel(const QString &name) {
 
 static void pi(const QString &mode, const QStringList &args) {
     QStringList expected{"--mode", "rpc"};
-    if (mode != "pi-extension" && mode != "pi-translate")
+    if (mode != "pi-extension" && mode != "pi-translate" && mode != "pi-edit")
         expected << "--no-approve" << "--no-extensions" << "--no-skills" << "--no-prompt-templates"
                  << "--tools" << "read,grep,find,ls";
     if (mode == "pi-resume" || mode == "pi-mismatch")
@@ -78,6 +78,23 @@ static void pi(const QString &mode, const QStringList &args) {
                       {"data", Object{{"disposition", mode == "pi-handled" ? "handled" : "started"}}}});
     if (mode == "pi-handled")
         return;
+    if (mode == "pi-edit") {
+        auto edit = [](const QString &id, const QString &path, const QString &body, bool failed = false) {
+            writeMessage({{"type", "tool_execution_start"}, {"toolCallId", id}, {"toolName", "edit"},
+                          {"args", Object{{"path", path}}}});
+            const auto patch = "--- " + path + "\n+++ " + path + "\n" + body;
+            const Object details{{"patch", patch}, {"diff", "17 display-only"}};
+            writeMessage({{"type", "tool_execution_end"}, {"toolCallId", id}, {"toolName", "edit"},
+                          {"isError", failed}, {"result", Object{{"details", details}}}});
+        };
+        edit("one", "a/文 件.txt", "@@ -13,1 +13,1 @@\n-old\n+new\n");
+        edit("two", QDir::current().filePath("second"), "@@ -1 +1 @@\n-x\n+y\n");
+        edit("three", "a/文 件.txt", "@@ -41 +41 @@\n-tail\n+last\n");
+        edit("failed", "failed", "@@ -1 +1 @@\n-error\n+wrong\n", true);
+        edit("huge", "large.txt", "@@ -0,0 +1,12000 @@\n" + QString("+long\n").repeated(12000));
+        writeMessage({{"type", "agent_settled"}, {"aborted", false}});
+        return;
+    }
     if (mode == "pi-translate") {
         writeMessage({{"type", "extension_ui_request"}, {"id", "first"}, {"method", "confirm"},
                       {"title", "确认"}, {"message", "允许一次"}});
@@ -201,6 +218,23 @@ static void acp(const QString &mode, const QStringList &args) {
     const auto prompt = rpc("session/prompt");
     EXPECT(prompt["params"]["sessionId"] == "acp-thread");
     EXPECT(prompt["params"]["prompt"][0]["text"] == "hello\n世界");
+    if (mode == "acp-edit") {
+        auto block = [](const QString &path, QJsonValue before, const QString &after) {
+            return Object{{"type", "diff"}, {"path", path}, {"oldText", before}, {"newText", after}};
+        };
+        const auto file = QDir::current().filePath("a/文 件.txt");
+        update({{"sessionUpdate", "tool_call"}, {"toolCallId", "one"}, {"status", "in_progress"},
+                {"kind", "edit"}, {"content", Array{block(file, "same\nold\nend\n", "same\nnew\nend\n")}}});
+        update({{"sessionUpdate", "tool_call_update"}, {"toolCallId", "one"}, {"status", "completed"}});
+        update({{"sessionUpdate", "tool_call"}, {"toolCallId", "two"}, {"kind", "edit"}, {"status", "completed"},
+                {"content", Array{block("second", QJsonValue::Null, "new file\n"),
+                                  block(file, "next\nbefore\nsame\nold2\n", "next\nlast\nsame\nnew2\n"),
+                                  block("large.txt", {}, QString("long\n").repeated(12000))}}});
+        update({{"sessionUpdate", "tool_call"}, {"toolCallId", "three"}, {"kind", "edit"}, {"status", "failed"},
+                {"content", Array{block("failed", "error", "wrong")}}});
+        reply(prompt, {{"stopReason", "end_turn"}});
+        return;
+    }
     if (mode == "acp-title") {
         permission(49, "acp-thread", true, {{"toolCallId", "title-only"},
                                           {"title", QString(300, u'x') + " 末尾"}});

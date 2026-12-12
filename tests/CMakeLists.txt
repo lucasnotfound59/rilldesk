@@ -40,7 +40,7 @@ set_tests_properties(repository PROPERTIES TIMEOUT 90)
 add_executable(relay_agent_fixture agent_fixture.cpp)
 target_link_libraries(relay_agent_fixture PRIVATE Qt6::Core)
 add_executable(relay_agent_tests agents.cpp)
-target_link_libraries(relay_agent_tests PRIVATE relay_agents Qt6::Test)
+target_link_libraries(relay_agent_tests PRIVATE relay_agents relay_rendering Qt6::Test)
 add_dependencies(relay_agent_tests relay_agent_fixture)
 add_test(NAME agents COMMAND relay_agent_tests)
 set_tests_properties(agents PROPERTIES TIMEOUT 60

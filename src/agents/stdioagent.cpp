@@ -6,6 +6,9 @@
 
 StdioAgent::StdioAgent(QString name, QString executable, QObject *parent)
     : Agent(parent), name(std::move(name)), executable(std::move(executable)) {
+    editTimer.setSingleShot(true);
+    editTimer.setInterval(100);
+    connect(&editTimer, &QTimer::timeout, this, &StdioAgent::publishEdits);
     timeout.setSingleShot(true);
     connect(&timeout, &QTimer::timeout, this, [this] {
         if (state == Stopping)
@@ -126,6 +129,21 @@ void StdioAgent::interrupt() {
     }
 }
 
+void StdioAgent::editsChanged() {
+    if (!editTimer.isActive())
+        editTimer.start();
+}
+
+void StdioAgent::publishEdits() {
+    editTimer.stop();
+    if (edits.pending())
+        emit diff(edits.snapshot());
+    if (edits.limited() && !reportedLimit) {
+        reportedLimit = true;
+        emit activity({}, "info", tr("本轮变更过大，部分文件未包含在会话变更中。"), {}, "completed");
+    }
+}
+
 void StdioAgent::finish(const QString &error, bool canceled) {
     if (state == Closing || state == Ended)
         return;
@@ -133,6 +151,7 @@ void StdioAgent::finish(const QString &error, bool canceled) {
     finalError = interrupted ? QString() : error;
     state = Closing;
     timeout.stop();
+    publishEdits();
     if (!approvals.isEmpty()) {
         approvals.clear();
         showNext();

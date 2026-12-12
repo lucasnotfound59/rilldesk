@@ -210,14 +210,21 @@ void Acp::updateTool(const Object &update) {
         kind = "edit";
     else if (type == "search" || type == "fetch")
         kind = "search";
+    const auto status = tool["status"].toString();
     QStringList lines;
     for (const QJsonValue block : tool["content"].toArray()) {
         if (block["type"] == "content" && block["content"]["type"] == "text")
             lines << block["content"]["text"].toString();
-        else if (block["type"] == "diff")
-            lines << block["path"].toString();
+        else if (block["type"] == "diff") {
+            const auto path = block["path"].toString();
+            lines << path;
+            if (status == "completed" && (block["newText"].isString() ||
+                                          (type == "delete" && block["newText"].isNull()))) {
+                edits.replace(turn.directory, path, block["oldText"].toString(), block["newText"].toString());
+                editsChanged();
+            }
+        }
     }
-    const auto status = tool["status"].toString();
     const bool done = status == "completed" || status == "failed";
     if (!done)
         tools.insert(id, tool);

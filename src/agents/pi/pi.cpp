@@ -164,6 +164,10 @@ void Pi::tool(const Object &message) {
         label += " " + args["pattern"].toString() + " " + path;
     }
     const auto result = message[done ? "result" : "partialResult"].toObject();
+    if (done && name == "edit" && !message["isError"].toBool()) {
+        edits.patch(turn.directory, path, result["details"]["patch"].toString());
+        editsChanged();
+    }
     const auto state = done ? (message["isError"].toBool() ? "failed" : "completed") : "running";
     emit activity(id, kind, label.trimmed(), textContent(result).right(32000), state);
 }

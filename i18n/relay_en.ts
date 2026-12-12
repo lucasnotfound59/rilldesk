@@ -1195,6 +1195,10 @@ To work with a local agent, add a project and check your configuration in Settin
         <translation>The project directory could not be found. Reopen the project.</translation>
     </message>
     <message>
+        <source>本轮变更过大，部分文件未包含在会话变更中。</source>
+        <translation>Changes in this turn exceeded the limit. Some files are missing from session changes.</translation>
+    </message>
+    <message>
         <source>无法向 %1 发送请求。</source>
         <translation>Could not send a request to %1.</translation>
     </message>

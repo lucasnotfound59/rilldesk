@@ -9,6 +9,7 @@ target_link_libraries(relay_transport PUBLIC Qt6::Core)
 add_library(relay_agents STATIC
     core/agentregistry.cpp core/agentregistry.h
     agents/agent.h
+    agents/editpatches.cpp agents/editpatches.h
     agents/agentprogram.cpp agents/agentprogram.h
     agents/stdioagent.cpp agents/stdioagent.h
     agents/jsonrpcagent.cpp agents/jsonrpcagent.h

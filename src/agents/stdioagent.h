@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agent.h"
+#include "editpatches.h"
 #include "transport/stdiotransport.h"
 #include <QJsonObject>
 #include <QQueue>
@@ -31,6 +32,8 @@ protected:
     bool stopping() const { return state == Stopping; }
 
     Turn turn;
+    EditPatches edits;
+    void editsChanged();
 
 private:
     virtual void connected() = 0;
@@ -38,6 +41,7 @@ private:
     virtual void reply(const QJsonValue &id, const Object &payload) = 0;
     virtual void cancel() = 0;
     void showNext();
+    void publishEdits();
     void transportFailed(StdioTransport::Failure failure, const QString &detail);
 
     struct Approval {
@@ -53,6 +57,8 @@ private:
     QString executable;
     StdioTransport transport;
     QTimer timeout;
+    QTimer editTimer;
+    bool reportedLimit = false;
     QString finalError;
     bool interrupted = false;
 };
