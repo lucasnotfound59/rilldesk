@@ -867,6 +867,10 @@ To work with a local agent, add a project and check your configuration in Settin
         <translation>Could not read the repository. Check the Git configuration and directory permissions.</translation>
     </message>
     <message>
+        <source>分支或 HEAD 已更改，请刷新并重新确认提交目标。</source>
+        <translation>The branch or HEAD has changed. Refresh and review the commit target again.</translation>
+    </message>
+    <message>
         <source>只能预览项目内的普通文件。</source>
         <translation>Only regular files within the project can be previewed.</translation>
     </message>
@@ -893,6 +897,10 @@ To work with a local agent, add a project and check your configuration in Settin
     <message>
         <source>仓库已更改，请刷新后重试。</source>
         <translation>The repository changed. Refresh and try again.</translation>
+    </message>
+    <message>
+        <source>无法确认 Git HEAD，请刷新后重试。</source>
+        <translation>Cannot verify Git HEAD. Refresh and try again.</translation>
     </message>
     <message>
         <source>无效的 Git 分支名称。</source>

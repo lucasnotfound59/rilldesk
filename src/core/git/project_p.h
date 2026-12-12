@@ -7,10 +7,19 @@
 
 namespace Git {
 
+// The abbreviated branch label is for display only. Detached HEADs have
+// no symbolic ref and an unborn branch has no commit object yet.
+struct CommitTarget {
+    QByteArray ref;
+    QByteArray oid;
+    bool operator==(const CommitTarget &) const = default;
+};
+
 struct Snapshot {
     QString directory; // Canonical path captured by the scan that produced these rows.
     QString root;
     QString branch;
+    CommitTarget target;
     QByteArray index;
     QStringList branches;
     QStringList files;
@@ -72,6 +81,7 @@ private:
     QByteArray read(const QStringList &args) const { return git(args, {}).bytes; }
     QString rootPath() const;
     QString emptyTree() const;
+    CommitTarget commitTarget() const;
     QByteArray stagedIndex() const;
     QByteArray readFile(const QString &path, qsizetype limit) const;
     void listFiles(Snapshot &view) const;

@@ -172,8 +172,15 @@ void Project::changes(Snapshot &view, const QString &prefix) const {
     }
     // An agent or another Git client may change the index while a commit
     // dialog is open. Retain the object IDs the user is currently reviewing.
-    if (hasStaged && view.root == dir.absolutePath())
+    if (hasStaged && view.root == dir.absolutePath()) {
+        view.target = commitTarget();
+        const auto oid = head == "(initial)" ? QByteArray{} : head.toLatin1();
+        const auto label = view.target.ref.isEmpty() ? head.left(8)
+            : gitName(QByteArrayView(view.target.ref).sliced(QByteArrayLiteral("refs/heads/").size()));
+        if (view.target.oid != oid || view.branch != label)
+            throw Failure{QCoreApplication::translate("Repository", "分支或 HEAD 已更改，请刷新并重新确认提交目标。")};
         view.index = stagedIndex();
+    }
 }
 
 void Project::commits(Snapshot &view) const {

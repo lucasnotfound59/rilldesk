@@ -70,7 +70,8 @@ private slots:
     }
 
     void init() {
-        project = temp.filePath(QString::fromLatin1(QTest::currentTestFunction()) + " 项目");
+        project = temp.filePath(QString::fromLatin1(QTest::currentTestFunction())
+                                + QString::fromLatin1(QTest::currentDataTag()) + " 项目");
         QVERIFY(QDir().mkpath(project));
         git({"init", "--initial-branch=main"});
         git({"config", "user.name", "Relay Tests"});
@@ -284,6 +285,47 @@ private slots:
         QTRY_VERIFY(!repo.busy());
         QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
         QVERIFY(!findChange(repo, "item.txt")["staged"].toBool());
+    }
+
+    void staleCommitTarget_data() {
+        QTest::addColumn<QString>("operation");
+        for (const char *operation : {"branch", "same-tree", "detach", "attach", "unborn"})
+            QTest::newRow(operation) << QString::fromLatin1(operation);
+    }
+
+    void staleCommitTarget() {
+        QFETCH(QString, operation);
+        if (operation != "unborn")
+            seed();
+        if (operation == "attach")
+            git({"switch", "--detach"});
+        QVERIFY(save(project + "/stage.txt", "reviewed\n"));
+        git({"add", "stage.txt"});
+        Repository repo;
+        QSignalSpy committed(&repo, &Repository::committed);
+        repo.open(project);
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY2(repo.error().isEmpty(), qPrintable(repo.error()));
+        const auto index = git({"write-tree"});
+        if (operation == "branch")
+            git({"switch", "-c", "other"});
+        else if (operation == "same-tree")
+            git({"fast-import", "--quiet"},
+                "commit refs/heads/main\ncommitter Relay Tests <tests@example.test> 1700000001 +0000\n"
+                "data 5\nlater\nfrom refs/heads/main^0\ndone\n");
+        else if (operation == "detach")
+            git({"switch", "--detach"});
+        else if (operation == "attach")
+            git({"switch", "main"});
+        else
+            git({"symbolic-ref", "HEAD", "refs/heads/other"});
+        QCOMPARE(git({"write-tree"}), index);
+        repo.commit("wrong target");
+        QTRY_VERIFY(!repo.busy());
+        QVERIFY(committed.isEmpty());
+        // Detect the mismatch before the (deliberately unavailable) signer.
+        QVERIFY2(repo.error().contains("HEAD"), qPrintable(repo.error()));
+        QCOMPARE(git({"write-tree"}), index);
     }
 
     void signedCommitFailurePreservesIndex() {

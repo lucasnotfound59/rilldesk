@@ -134,6 +134,15 @@ QString Project::emptyTree() const {
     return QString::fromLatin1(read({"hash-object", "-t", "tree", "--stdin"}).trimmed());
 }
 
+CommitTarget Project::commitTarget() const {
+    const auto ref = git({"symbolic-ref", "--quiet", "HEAD"}, {.allowFailure = true});
+    const auto head = git({"rev-parse", "--verify", "--quiet", "HEAD"}, {.allowFailure = true});
+    if (ref.code > 1 || head.code > 1 || (ref.code && head.code)
+        || (!ref.code && !ref.bytes.startsWith("refs/heads/")))
+        throw Failure{QCoreApplication::translate("Repository", "无法确认 Git HEAD，请刷新后重试。")};
+    return {ref.bytes.trimmed(), head.bytes.trimmed()};
+}
+
 QByteArray Project::stagedIndex() const {
     return read({"diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff",
                  "--no-textconv", "--", "."});
@@ -192,6 +201,8 @@ QString Project::write(const Request &request, const Snapshot &previous) const {
             throw Failure{QCoreApplication::translate("Repository", "请输入有效的提交说明。")};
         if (previous.index.isEmpty() || previous.index != stagedIndex())
             throw Failure{QCoreApplication::translate("Repository", "暂存区为空或已更改，请刷新并确认后再提交。")};
+        if (previous.target != commitTarget())
+            throw Failure{QCoreApplication::translate("Repository", "分支或 HEAD 已更改，请刷新并重新确认提交目标。")};
         // Never fall back to an unsigned commit if the user's signer is unavailable.
         git({"-c", "gpg.format=openpgp", "commit", "-S", "--file=-"},
             {.write = true, .input = message.toUtf8()});
