@@ -119,6 +119,46 @@ struct Window {
 class RepositoryUiTests : public QObject {
     Q_OBJECT
 private slots:
+    void reusedWorktreePath() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is not installed");
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        const auto atlas = workspace.filePath("atlas");
+        const auto old = atlas + "-topic";
+        QVERIFY(QDir().mkpath(old));
+        QVERIFY(QDir().mkpath(atlas));
+        QVERIFY(seed(atlas));
+        Workbench desk(":memory:");
+        auto *repo = desk.repository();
+        desk.openProject(QUrl::fromLocalFile(old));
+        const auto obsolete = desk.current().value("id").toLongLong();
+        desk.openProject(QUrl::fromLocalFile(atlas));
+        const auto project = desk.current().value("project");
+        desk.select(obsolete);
+        desk.archive();
+        QTRY_VERIFY(!repo->busy());
+        QCOMPARE(desk.current().value("project"), project);
+        QVERIFY(QDir().rename(old, workspace.filePath("moved")));
+
+        QSignalSpy finished(&desk, &Workbench::worktreeFinished);
+        for (const auto &branch : {"topic", "inner"}) {
+            repo->createWorktree(branch);
+            // Switch away before the result arrives. The next worktree must
+            // belong to Atlas even though the old archived path also matches.
+            desk.newWorkspace(1, "Pi");
+            QVERIFY(desk.current().value("project") != project);
+            QTRY_VERIFY(!repo->busy());
+            QCOMPARE(finished.size(), 1);
+            const auto session = finished.takeFirst().first().toLongLong();
+            QVERIFY(session);
+            desk.select(session);
+            QTRY_VERIFY(!repo->busy());
+            QCOMPARE(repo->branch(), branch);
+            QCOMPARE(desk.current().value("project"), project);
+        }
+    }
+
     void delayedWorktree_data() {
         QTest::addColumn<bool>("locked");
         QTest::newRow("dismissed form") << false;

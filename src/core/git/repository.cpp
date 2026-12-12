@@ -30,6 +30,8 @@ struct Repository::State {
         current = std::move(request);
         canceled = std::make_shared<std::atomic_bool>(false);
         future.setFuture(QtConcurrent::run(Git::Project::run, directory, view, current, canceled));
+        if (current.action == Action::Worktree)
+            emit owner.worktreeStarted();
         if (!wasActive)
             emit owner.busyChanged();
     }

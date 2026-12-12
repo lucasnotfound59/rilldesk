@@ -86,7 +86,7 @@ private:
     void refresh(qint64 session);
     void refreshNavigation();
     bool persistDraft();
-    void worktreeCreated(const QString &directory, const QString &source);
+    void worktreeCreated(const QString &directory);
     void retryWorktrees();
     void reportPendingWorktree(const QString &path);
     QString relativeTime(qint64 stamp) const;
@@ -98,7 +98,8 @@ private:
     Repository repo;
     FileTree tree;
     QHash<qint64, Command *> commands;
-    QMap<QString, QString> pendingWorktrees; // Created directory -> original workspace directory.
+    qint64 worktreeProject = 0;
+    QMap<QString, qint64> pendingWorktrees; // Created directory -> submitting project ID.
     QTimer worktreeTimer;
     QTimer draftTimer;
     QTimer dateTimer;

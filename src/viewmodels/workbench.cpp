@@ -25,6 +25,11 @@ Workbench::Workbench(const QString &database, QObject *parent)
     connect(&dateTimer, &QTimer::timeout, this, &Workbench::refreshNavigation);
     dateTimer.start(60000);
     connect(&repo, &Repository::notice, this, &Workbench::notice);
+    // Git serializes writes. Capture ownership here, before the user can
+    // switch projects and without inferring it from a possibly reused path.
+    connect(&repo, &Repository::worktreeStarted, this, [this] {
+        worktreeProject = record.value("project").toLongLong();
+    });
     connect(&repo, &Repository::worktreeCreated, this, &Workbench::worktreeCreated);
     worktreeTimer.setInterval(500);
     connect(&worktreeTimer, &QTimer::timeout, this, &Workbench::retryWorktrees);
@@ -257,10 +262,10 @@ void Workbench::openProject(const QUrl &folder) {
     select(store.openProject(path, info.fileName().isEmpty() ? path : info.fileName()));
 }
 
-void Workbench::worktreeCreated(const QString &path, const QString &source) {
-    const auto tab = store.registerWorktree(source, path);
+void Workbench::worktreeCreated(const QString &path) {
+    const auto tab = store.registerWorktree(worktreeProject, path);
     if (!tab) {
-        pendingWorktrees.insert(path, source);
+        pendingWorktrees.insert(path, worktreeProject);
         worktreeTimer.start();
         emit worktreeFinished(0);
         reportPendingWorktree(path);
