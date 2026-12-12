@@ -1,4 +1,4 @@
-#include "repository.h"
+#include "core/git/repository.h"
 
 #include <QDir>
 #include <QFile>

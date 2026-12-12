@@ -1,5 +1,5 @@
-#include "command.h"
-#include "stdioagent.h"
+#include "core/command.h"
+#include "agents/stdioagent.h"
 
 #include <QLocalServer>
 #include <QLocalSocket>

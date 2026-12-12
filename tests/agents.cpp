@@ -1,4 +1,4 @@
-#include "agentregistry.h"
+#include "core/agentregistry.h"
 
 #include <QDir>
 #include <QScopeGuard>

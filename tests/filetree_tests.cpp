@@ -1,5 +1,5 @@
-#include "filetree.h"
-#include "review.h"
+#include "models/filetree.h"
+#include "rendering/diff/review.h"
 
 #include <QAbstractItemModelTester>
 #include <QSignalSpy>

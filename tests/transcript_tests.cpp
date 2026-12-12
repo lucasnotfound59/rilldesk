@@ -1,5 +1,5 @@
-#include "review.h"
-#include "transcript.h"
+#include "rendering/diff/review.h"
+#include "rendering/markdown/transcript.h"
 #include <QTest>
 #include <QTextBlock>
 #include <QTextDocument>

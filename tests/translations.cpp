@@ -30,7 +30,7 @@ private slots:
         QProcess lupdate;
         lupdate.setWorkingDirectory(root);
         lupdate.start(qEnvironmentVariable("RELAY_LUPDATE"),
-                      {"src", "qml", "-locations", "none", "-source-language", "zh_CN",
+                      {"src", "-locations", "none", "-source-language", "zh_CN",
                        "-target-language", "en", "-no-obsolete", "-ts", extracted});
         QVERIFY2(lupdate.waitForFinished(), qPrintable(lupdate.errorString()));
         QVERIFY2(lupdate.exitCode() == 0, lupdate.readAllStandardError().constData());

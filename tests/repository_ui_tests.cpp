@@ -1,4 +1,4 @@
-#include "ui.h"
+#include "app/ui.h"
 
 #include <QDir>
 #include <QFile>

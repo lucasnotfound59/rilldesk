@@ -2,7 +2,7 @@ add_executable(relay_fixture fixture.cpp)
 target_link_libraries(relay_fixture PRIVATE Qt6::Core)
 
 qt_add_executable(relay_tests tests.cpp)
-target_link_libraries(relay_tests PRIVATE relay_core relay_ui Qt6::Test)
+target_link_libraries(relay_tests PRIVATE relay_ui Qt6::Test)
 if(qt_kind STREQUAL "SHARED_LIBRARY")
     set_property(TARGET relay_tests PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 endif()
@@ -28,7 +28,7 @@ set_tests_properties(translations PROPERTIES TIMEOUT 45
     ENVIRONMENT "RELAY_SOURCE=${PROJECT_SOURCE_DIR};RELAY_LUPDATE=$<TARGET_FILE:Qt6::lupdate>")
 
 add_executable(relay_text_tests transcript_tests.cpp)
-target_link_libraries(relay_text_tests PRIVATE relay_text Qt6::Test)
+target_link_libraries(relay_text_tests PRIVATE relay_rendering Qt6::Test)
 add_test(NAME transcript COMMAND relay_text_tests)
 set_tests_properties(transcript PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -40,7 +40,7 @@ set_tests_properties(repository PROPERTIES TIMEOUT 90)
 add_executable(relay_agent_fixture agent_fixture.cpp)
 target_link_libraries(relay_agent_fixture PRIVATE Qt6::Core)
 add_executable(relay_agent_tests agents.cpp)
-target_link_libraries(relay_agent_tests PRIVATE relay_core Qt6::Test)
+target_link_libraries(relay_agent_tests PRIVATE relay_agents Qt6::Test)
 add_dependencies(relay_agent_tests relay_agent_fixture)
 add_test(NAME agents COMMAND relay_agent_tests)
 set_tests_properties(agents PROPERTIES TIMEOUT 60
@@ -52,7 +52,7 @@ add_test(NAME filetree COMMAND relay_filetree_tests)
 set_tests_properties(filetree PROPERTIES TIMEOUT 30)
 
 qt_add_executable(repository_ui_tests repository_ui_tests.cpp)
-target_link_libraries(repository_ui_tests PRIVATE relay_core relay_ui Qt6::Test)
+target_link_libraries(repository_ui_tests PRIVATE relay_ui Qt6::Test)
 if(qt_kind STREQUAL "SHARED_LIBRARY")
     set_property(TARGET repository_ui_tests PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 endif()
@@ -70,6 +70,6 @@ set_tests_properties(taskprocess PROPERTIES TIMEOUT 45
     ENVIRONMENT "QT_FATAL_WARNINGS=1;RELAY_PROCESS_FIXTURE=$<TARGET_FILE:relay_process_fixture>")
 
 add_executable(relay_instance_tests instance_tests.cpp)
-target_link_libraries(relay_instance_tests PRIVATE relay_core Qt6::Test)
+target_link_libraries(relay_instance_tests PRIVATE relay_app Qt6::Test)
 add_test(NAME instance COMMAND relay_instance_tests)
 set_tests_properties(instance PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_FATAL_WARNINGS=1")

@@ -1,8 +1,9 @@
-#include "codex.h"
-#include "review.h"
-#include "ui.h"
+#include "agents/codex/codex.h"
+#include "rendering/diff/review.h"
+#include "app/ui.h"
 
 #include <QElapsedTimer>
+#include <QScreen>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
