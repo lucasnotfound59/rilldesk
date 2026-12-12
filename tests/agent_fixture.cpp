@@ -209,7 +209,7 @@ static void acp(const QString &mode, const QStringList &args) {
     decision(51);
     permission(52, "acp-thread", true);
     if (mode == "acp-translate") {
-        permission(53, "acp-thread", false, {{"toolCallId", "second"}, {"rawInput", "确认"}});
+        permission(53, "acp-thread", false, {{"toolCallId", "second"}, {"rawInput", "  确认\n"}});
         chunk("queued");
     } else {
         permission(53, "acp-thread", false);

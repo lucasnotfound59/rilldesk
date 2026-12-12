@@ -247,7 +247,7 @@ private slots:
             QCOMPARE(second["reason"].toString(), "请求运行命令");
             QCOMPARE(second["detail"].toString(), "en/缺少操作详情，无法批准此请求。\nfixture cwd");
         } else {
-            QCOMPARE(second["detail"].toString(), name == "Pi" ? "请求运行命令" : "确认");
+            QCOMPARE(second["detail"].toString(), name == "Pi" ? "请求运行命令" : "  确认\n");
             QVERIFY(second["reason"].toString().startsWith("en/"));
         }
         QVERIFY(QCoreApplication::removeTranslator(&translator));
@@ -255,6 +255,8 @@ private slots:
         QCOMPARE(approvals.size(), 4);
         QCOMPARE(current()["title"].toString(), title);
         QCOMPARE(current()["scope"].toString(), name == "Pi" ? "确认" : "允许一次");
+        if (name != "Codex")
+            QCOMPARE(current()["detail"], second["detail"]);
         QCOMPARE(done.size(), 0);
         agent->decide(false);
         QTRY_COMPARE(done.size(), 1);

@@ -31,7 +31,7 @@ QString describeInput(const QJsonObject &tool) {
         details << input.toString();
     for (const QJsonValue location : tool["locations"].toArray())
         details << location["path"].toString();
-    return details.join('\n').trimmed();
+    return details.join('\n');
 }
 
 QJsonObject selected(const QString &optionId) {
@@ -246,7 +246,7 @@ void Acp::serverRequest(const QString &method, const QJsonValue &id, const Objec
         else if (option["kind"] == "reject_once")
             reject = option["optionId"].toString();
     }
-    const bool identified = !title.trimmed().isEmpty() || !detail.isEmpty();
+    const bool identified = !title.trimmed().isEmpty() || !detail.trimmed().isEmpty();
     const auto card = [title, detail, identified, single = !allow.isEmpty()] {
         const auto reason = !identified ? tr("缺少操作详情，无法批准此请求。")
                           : !single ? tr("该程序未提供单次授权选项。") : QString();
