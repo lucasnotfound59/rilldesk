@@ -1,4 +1,5 @@
 #include "core/agentregistry.h"
+#include "transport/stdiotransport.h"
 
 #include <QDir>
 #include <QScopeGuard>
@@ -58,8 +59,74 @@ private slots:
         auto agent = make("Unknown", "unused");
         QSignalSpy finished(agent.get(), &Agent::finished);
         agent->start({root, {}, "test"});
+        agent->start({root, {}, "second"});
         QCOMPARE(finished.size(), 1);
         QVERIFY(!finished.first()[0].toString().isEmpty());
+
+        const auto missing = root + "/missing-cli";
+        const auto expected = AgentRegistry::describe("Pi", missing)["error"].toString();
+        QVERIFY(!expected.isEmpty());
+        agent.reset(AgentRegistry::create("Pi", missing));
+        QSignalSpy failed(agent.get(), &Agent::finished);
+        agent->start({root, {}, "test"});
+        agent->interrupt();
+        agent->start({root, {}, "second"});
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed.first().first().toString(), expected);
+    }
+
+    void transportFraming() {
+        qputenv("RELAY_ADAPTER_CASE", "transport");
+        StdioTransport stream;
+        QSignalSpy starts(&stream, &StdioTransport::started);
+        QSignalSpy messages(&stream, &StdioTransport::received);
+        QSignalSpy failures(&stream, &StdioTransport::failed);
+        QSignalSpy closed(&stream, &StdioTransport::closed);
+        connect(&stream, &StdioTransport::started, &stream, [&] {
+            stream.send({{"question", "hello\n世界"}});
+        });
+        connect(&stream, &StdioTransport::received, &stream, [&](const QJsonObject &message) {
+            if (message["end"].toBool())
+                stream.close();
+        });
+        stream.start(fixture, {}, root);
+        stream.start(fixture, {}, root);
+        QTRY_COMPARE(closed.size(), 1);
+        stream.close();
+        stream.send({{"late", true}});
+        QCOMPARE(closed.size(), 1);
+        QCOMPARE(starts.size(), 1);
+        QCOMPARE(failures.size(), 0);
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.first().first().toJsonObject()["answer"].toString(), "答复");
+        QVERIFY(messages.last().first().toJsonObject()["end"].toBool());
+    }
+
+    void transportFailure_data() {
+        QTest::addColumn<QByteArray>("mode");
+        QTest::addColumn<StdioTransport::Failure>("failure");
+        QTest::newRow("failed launch") << QByteArray("missing") << StdioTransport::Failure::Launch;
+        QTest::newRow("unexpected exit") << QByteArray("crash") << StdioTransport::Failure::UnexpectedExit;
+        QTest::newRow("invalid frame") << QByteArray("bad-frame") << StdioTransport::Failure::InvalidFrame;
+    }
+
+    void transportFailure() {
+        QFETCH(QByteArray, mode);
+        QFETCH(StdioTransport::Failure, failure);
+        qputenv("RELAY_ADAPTER_CASE", mode);
+        StdioTransport stream;
+        QSignalSpy messages(&stream, &StdioTransport::received);
+        QSignalSpy failures(&stream, &StdioTransport::failed);
+        QSignalSpy closed(&stream, &StdioTransport::closed);
+        // A protocol adapter can synchronously request shutdown in its error handler.
+        connect(&stream, &StdioTransport::failed, &stream, &StdioTransport::close);
+        stream.start(mode == "missing" ? home.filePath("missing") : fixture, {}, root);
+        QTRY_COMPARE(closed.size(), 1);
+        stream.close();
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(failures.first().first().value<StdioTransport::Failure>(), failure);
+        QCOMPARE(messages.size(), mode == "bad-frame" ? 1 : 0);
+        QCOMPARE(closed.size(), 1);
     }
 
     void pi_data() {

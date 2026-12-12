@@ -290,6 +290,21 @@ int main(int argc, char **argv) {
     if (mode == "pi-script") {
         EXPECT(!args.isEmpty() && args.takeFirst() == QDir::current().filePath("entry point.js"));
     }
+    if (mode == "transport") {
+        const auto message = readMessage();
+        EXPECT(message["question"] == "hello\n世界");
+        const auto frame = QJsonDocument(Object{{"answer", "答复"}}).toJson(QJsonDocument::Compact);
+        const auto split = frame.indexOf("答") + 1;
+        std::cout << "\n \r\n" << frame.left(split).toStdString() << std::flush;
+        QThread::msleep(8);
+        std::cout << frame.mid(split).toStdString() << "\r\n";
+        writeMessage({{"end", true}}, false);
+        return 0;
+    }
+    if (mode == "bad-frame") {
+        std::cout << "{\"ok\":true}\n[]\n{\"late\":true}\n" << std::flush;
+        return 0;
+    }
     if (mode == "crash") {
         std::cerr << "private stderr content" << std::endl;
         return 37;

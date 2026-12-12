@@ -2,12 +2,14 @@ add_subdirectory(rendering)
 
 add_library(relay_transport STATIC
     transport/taskprocess.cpp transport/taskprocess.h
+    transport/stdiotransport.cpp transport/stdiotransport.h
 )
 target_link_libraries(relay_transport PUBLIC Qt6::Core)
 
 add_library(relay_agents STATIC
     core/agentregistry.cpp core/agentregistry.h
     agents/agent.h
+    agents/agentprogram.cpp agents/agentprogram.h
     agents/stdioagent.cpp agents/stdioagent.h
     agents/jsonrpcagent.cpp agents/jsonrpcagent.h
     agents/codex/codex.cpp agents/codex/codex.h
