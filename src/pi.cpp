@@ -98,11 +98,16 @@ void Pi::receive(const Object &message) {
         extensionUi(message);
     } else if (!promptSent) {
         return;
-    } else if (type == "agent_settled") {
+    } else if (type == "agent_settled" || (type == "agent_end" && !message.contains("willRetry"))) {
         // A single prompt can span several agent_end events during compaction or retry.
+        // Older builds without willRetry have no separate settlement event.
         finish(runError, aborted || message["aborted"].toBool());
     } else if (stopping()) {
         return;
+    } else if (type == "agent_start" && !running()) {
+        // Some versions acknowledge the prompt after the first streaming event.
+        ready();
+        emit threadReady(turn.thread);
     } else if (type == "message_update") {
         const auto event = message["assistantMessageEvent"].toObject();
         if (event["type"] == "text_delta") {

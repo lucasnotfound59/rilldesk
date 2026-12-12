@@ -7,7 +7,7 @@ struct Turn {
     QString directory;
     QString thread;
     QString prompt;
-    QString model;
+    QString model = {};
     bool writable = false;
     QString effort = {};
 };

@@ -23,5 +23,6 @@ private:
     QString modelOption;
     QHash<QString, Object> tools;
     int messageCount = 0;
+    QString streamId;
     QString streamedText;
 };

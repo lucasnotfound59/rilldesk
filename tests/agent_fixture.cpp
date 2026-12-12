@@ -71,8 +71,11 @@ static void pi(const QString &mode, const QStringList &args) {
                       {"success", false}, {"error", "test rejection"}});
         return;
     }
-    writeMessage({{"type", "response"}, {"id", prompt["id"]}, {"command", "prompt"}, {"success", true},
-                  {"data", Object{{"disposition", mode == "pi-handled" ? "handled" : "started"}}}});
+    if (mode == "pi-legacy")
+        writeMessage({{"type", "agent_start"}});
+    else
+        writeMessage({{"type", "response"}, {"id", prompt["id"]}, {"command", "prompt"}, {"success", true},
+                      {"data", Object{{"disposition", mode == "pi-handled" ? "handled" : "started"}}}});
     if (mode == "pi-handled")
         return;
     if (mode == "pi-extension") {
@@ -109,6 +112,11 @@ static void pi(const QString &mode, const QStringList &args) {
     Array final{Object{{"type", "thinking"}, {"thinking", "not text"}}, Object{{"type", "text"}, {"text", "答复"}}};
     writeMessage({{"type", "message_end"}, {"message", Object{{"role", "assistant"}, {"stopReason", "stop"},
                                                                {"content", final}}}});
+    if (mode == "pi-legacy") {
+        writeMessage({{"type", "auto_retry_end"}, {"success", true}});
+        writeMessage({{"type", "agent_end"}});
+        return;
+    }
     writeMessage({{"type", "agent_end"}, {"willRetry", false}});
     writeMessage({{"type", "auto_retry_end"}, {"success", true}});
     writeMessage({{"type", "agent_settled"}, {"aborted", false}}, false);
@@ -175,8 +183,12 @@ static void acp(const QString &mode, const QStringList &args) {
     EXPECT(prompt["params"]["sessionId"] == "acp-thread");
     EXPECT(prompt["params"]["prompt"][0]["text"] == "hello\n世界");
     chunk("foreign", "other");
-    chunk("答");
-    chunk("复");
+    for (const auto &part : {"答", "复"})
+        update({{"sessionUpdate", "agent_message_chunk"}, {"messageId", "a"},
+                {"content", Object{{"type", "text"}, {"text", part}}}});
+    update({{"sessionUpdate", "agent_message_chunk"}, {"messageId", "b"},
+            {"content", Object{{"type", "text"}, {"text", "separate"}}}});
+    update({{"sessionUpdate", "agent_thought_chunk"}, {"content", Object{{"type", "text"}, {"text", "hidden"}}}});
     update({{"sessionUpdate", "tool_call"}, {"toolCallId", "t"}, {"kind", "execute"}, {"title", "test"},
             {"rawInput", Object{{"command", "fixture"}}}, {"status", "pending"}});
     permission(51, "other", true);
@@ -251,6 +263,13 @@ int main(int argc, char **argv) {
     }
     if (mode == "idle") {
         QThread::msleep(8000);
+        return 0;
+    }
+    if (mode == "oversized") {
+        const std::string block(16384, 'x');
+        for (int i = 0; i < 2049; ++i)
+            std::cout << block;
+        std::cout << std::flush;
         return 0;
     }
     if (mode.startsWith("pi-"))

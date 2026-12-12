@@ -54,6 +54,7 @@ private slots:
     void pi_data() {
         QTest::addColumn<QByteArray>("mode");
         QTest::newRow("new") << QByteArray("pi-new");
+        QTest::newRow("legacy end event") << QByteArray("pi-legacy");
         QTest::newRow("restore with model and effort") << QByteArray("pi-resume");
         QTest::newRow("writable with extension") << QByteArray("pi-extension");
     }
@@ -152,8 +153,10 @@ private slots:
         QVERIFY(!done.first().last().toBool());
         QCOMPARE(ready.size(), 1);
         QCOMPARE(ready.first().first().toString(), "acp-thread");
-        QCOMPARE(answers.size(), 5);
+        QCOMPARE(answers.size(), 7);
         QCOMPARE(answers.at(2)[1].toString(), "答复");
+        QCOMPARE(answers.at(4)[1].toString(), "separate");
+        QVERIFY(answers.at(2)[0] != answers.at(4)[0]);
         QCOMPARE(answers.last()[1].toString(), "finished");
         QVERIFY(answers.last()[2].toBool());
         QVERIFY(answers.at(2)[0] != answers.last()[0]);
@@ -199,6 +202,7 @@ private slots:
         QTest::newRow("unsupported ACP version") << "ACP" << QByteArray("acp-version") << "" << "版本";
         QTest::newRow("unsupported ACP history") << "ACP" << QByteArray("acp-unavailable") << "thread" << "恢复";
         QTest::newRow("no stderr leak") << "Pi" << QByteArray("crash") << "" << "37";
+        QTest::newRow("oversized frame") << "Pi" << QByteArray("oversized") << "" << "过大";
     }
 
     void failures() {
