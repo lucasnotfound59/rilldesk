@@ -424,6 +424,81 @@ private slots:
         QCOMPARE(store.history(id, 0, 500).size(), 174);
     }
 
+    void blockedHistoryRead() {
+        const auto path = workspace.filePath("blocked-history.sqlite");
+        Store store(path);
+        const auto id = store.openProject(workspace.path(), "test");
+        qint64 hit = 0;
+        for (int i = 0; i < 190; ++i) {
+            const auto message = store.addMessage(id, "assistant", QString::number(i));
+            if (i == 90)
+                hit = message.id;
+        }
+        Conversations run(store);
+        run.select(id);
+        auto *agent = new StreamFixture;
+        QVERIFY(run.start(agent, {workspace.path(), {}, "question"}));
+        emit agent->assistant("one", "partial", false);
+        run.select(id, hit);
+        auto *messages = run.messages();
+        const int count = messages->rowCount();
+        QVERIFY(messages->hasEarlier() && messages->hasLater());
+        const auto cleanup = qScopeGuard([] { QSqlDatabase::removeDatabase("read-lock"); });
+        auto other = QSqlDatabase::addDatabase("QSQLITE", "read-lock");
+        other.setDatabaseName(path);
+        QVERIFY(other.open());
+        QSqlQuery lock(other);
+        QVERIFY(lock.exec("BEGIN EXCLUSIVE"));
+        emit agent->assistant("one", "final reply", true);
+        emit agent->finished({}, false);
+        QVERIFY(run.saving(id));
+        QCOMPARE(messages->earlier(), 0);
+        messages->later();
+        QVERIFY(messages->hasEarlier() && messages->hasLater());
+        messages->latest();
+        QCOMPARE(messages->rowCount(), count);
+        QCOMPARE(field(messages, messages->matchRow(), "body"), "90");
+        QVERIFY(messages->hasEarlier() && messages->hasLater());
+        QVERIFY(lock.exec("ROLLBACK"));
+        QTRY_VERIFY(!run.busy(id));
+        QTRY_VERIFY(!messages->hasLater());
+        QCOMPARE(field(messages, messages->rowCount() - 1, "body"), "final reply");
+        QCOMPARE(store.history(id, 0, 1).last().body, "final reply");
+    }
+
+    void closeWithIdleDraft() {
+        const auto path = workspace.filePath("close-draft.sqlite");
+        Language language(false, "en");
+        const auto cleanup = qScopeGuard([] { QSqlDatabase::removeDatabase("draft-lock"); });
+        qint64 id = 0;
+        {
+            Workbench desk(path);
+            desk.newWorkspace(1, "Codex", "draft test");
+            id = desk.current().value("id").toLongLong();
+            QQmlApplicationEngine engine;
+            loadUi(engine, desk, language);
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window);
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            auto other = QSqlDatabase::addDatabase("QSQLITE", "draft-lock");
+            other.setDatabaseName(path);
+            QVERIFY(other.open());
+            QSqlQuery lock(other);
+            QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+            auto *editor = findItem(window->contentItem(), "editor");
+            QVERIFY(editor);
+            QVERIFY(editor->setProperty("text", "unsent draft"));
+            QVERIFY(!desk.anyRunning());
+            QVERIFY(!window->close());
+            QVERIFY(window->isVisible());
+            QCOMPARE(editor->property("text").toString(), "unsent draft");
+            QVERIFY(lock.exec("ROLLBACK"));
+            QVERIFY(window->close());
+        }
+        Store reopened(path);
+        QCOMPARE(reopened.session(id).value("draft").toString(), "unsent draft");
+    }
+
     void closeWhileSaving() {
         const auto path = workspace.filePath("close.sqlite");
         Language language(false, "en");

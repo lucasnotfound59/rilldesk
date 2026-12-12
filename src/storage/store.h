@@ -61,7 +61,8 @@ public:
     bool saveTurn(qint64 session, TurnChanges &changes, bool retry);
     Message addMessage(qint64 session, const QString &kind, const QString &body,
                        const QString &details = {}, const QString &state = {}, qint64 time = 0);
-    QList<Message> history(qint64 session, qint64 edge, int count, bool after = false) const;
+    QList<Message> history(qint64 session, qint64 edge, int count, bool after = false,
+                           bool *ok = nullptr) const;
     static QString demoPatch();
 
 signals:

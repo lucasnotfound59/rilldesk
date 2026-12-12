@@ -19,6 +19,7 @@ public:
     bool hasLater() const { return after; }
     int matchRow() const { return match; }
     void select(qint64 session, qint64 message = 0, int position = 0);
+    void retryLatest();
     void retranslate();
     void append(const Message &msg);
     bool change(const Message &msg);
@@ -32,7 +33,11 @@ signals:
     void tailChanged();
 
 private:
-    QList<Message> page(qint64 edge, bool forward);
+    struct Page {
+        QList<Message> items;
+        bool more = false;
+    };
+    std::optional<Page> page(qint64 session, qint64 edge, bool forward) const;
     Store &store;
     QList<Message> rows;
     qint64 selected = 0;
@@ -40,4 +45,5 @@ private:
     int offset = 0;
     bool before = false;
     bool after = false;
+    bool pendingLatest = false;
 };

@@ -317,7 +317,7 @@ Message Store::addMessage(qint64 session, const QString &kind, const QString &bo
     return {q.lastInsertId().toLongLong(), kind, body, details, state, time};
 }
 
-QList<Message> Store::history(qint64 session, qint64 edge, int count, bool after) const {
+QList<Message> Store::history(qint64 session, qint64 edge, int count, bool after, bool *ok) const {
     const QString sql = "SELECT id,kind,body,details,state,time,sample FROM messages WHERE session=?";
     const auto order = after ? " AND id>? ORDER BY id ASC LIMIT ?" : " AND id<? ORDER BY id DESC LIMIT ?";
     if (!edge && !after)
@@ -330,6 +330,11 @@ QList<Message> Store::history(qint64 session, qint64 edge, int count, bool after
         result.append({q.value(0).toLongLong(), q.value(1).toString(), body,
                         q.value(3).toString(), q.value(4).toString(), q.value(5).toLongLong()});
     }
+    const bool complete = q.isActive() && !q.lastError().isValid();
+    if (ok)
+        *ok = complete;
+    if (!complete)
+        return {};
     if (!after)
         std::reverse(result.begin(), result.end());
     return result;

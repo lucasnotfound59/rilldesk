@@ -28,36 +28,59 @@ QVariant Messages::data(const QModelIndex &index, int role) const {
     }
 }
 
-QList<Message> Messages::page(qint64 edge, bool forward) {
+std::optional<Messages::Page> Messages::page(qint64 session, qint64 edge, bool forward) const {
     constexpr int pageSize = 80;
-    auto result = store.history(selected, edge, pageSize + 1, forward);
-    const bool more = result.size() > pageSize;
-    if (forward)
-        after = more;
-    else
-        before = more;
+    bool ok = false;
+    auto items = store.history(session, edge, pageSize + 1, forward, &ok);
+    if (!ok)
+        return std::nullopt;
+    const bool more = items.size() > pageSize;
     if (more)
-        result.removeAt(forward ? result.size() - 1 : 0);
-    return result;
+        items.removeAt(forward ? items.size() - 1 : 0);
+    return Page{std::move(items), more};
 }
 
 void Messages::select(qint64 session, qint64 message, int position) {
+    // Read both halves of a search result before replacing the visible window.
+    auto first = page(session, message ? message + 1 : 0, false);
+    std::optional<Page> rest = Page{};
+    int hit = -1;
+    if (first && message) {
+        if (!first->items.isEmpty() && first->items.last().id == message) {
+            hit = first->items.size() - 1;
+            rest = page(session, message, true);
+        } else {
+            first = page(session, 0, false);
+        }
+    }
+    pendingLatest = false;
+    if (!first || !rest) {
+        pendingLatest = !message;
+        if (session == selected)
+            return;
+        // Do not display another session's rows if the first load is blocked.
+        first = Page{};
+        rest = Page{};
+        hit = -1;
+    }
+
     beginResetModel();
     selected = session;
     offset = position;
-    match = -1;
-    after = false;
-    rows = page(message ? message + 1 : 0, false);
-    if (message && !rows.isEmpty() && rows.last().id == message) {
-        match = rows.size() - 1;
-        rows.append(page(message, true));
-    } else if (message) {
-        rows = page(0, false);
-    }
+    match = hit;
+    before = first->more;
+    after = rest->more;
+    rows = std::move(first->items);
+    rows.append(rest->items);
     endResetModel();
     emit windowChanged();
     if (match < 0)
         emit tailChanged();
+}
+
+void Messages::retryLatest() {
+    if (pendingLatest)
+        latest();
 }
 
 void Messages::retranslate() {
@@ -79,7 +102,12 @@ void Messages::retranslate() {
 int Messages::earlier() {
     if (!before || rows.isEmpty())
         return 0;
-    const auto items = page(rows.first().id, false);
+    const auto loaded = page(selected, rows.first().id, false);
+    if (!loaded)
+        return 0;
+    pendingLatest = false;
+    before = loaded->more;
+    const auto &items = loaded->items;
     if (!items.isEmpty()) {
         beginInsertRows({}, 0, items.size() - 1);
         rows = items + rows;
@@ -94,7 +122,12 @@ int Messages::earlier() {
 void Messages::later() {
     if (!after || rows.isEmpty())
         return;
-    const auto items = page(rows.last().id, true);
+    const auto loaded = page(selected, rows.last().id, true);
+    if (!loaded)
+        return;
+    pendingLatest = false;
+    after = loaded->more;
+    const auto &items = loaded->items;
     if (!items.isEmpty()) {
         beginInsertRows({}, rows.size(), rows.size() + items.size() - 1);
         rows.append(items);

@@ -141,6 +141,8 @@ void Conversations::persist(qint64 session, bool force) {
     const bool complete = run.writes.success.has_value();
     run.writes = {};
     run.retrying = false;
+    if (session == active)
+        timeline.retryLatest();
     if (complete) {
         runs.remove(session);
         emit changed(session);

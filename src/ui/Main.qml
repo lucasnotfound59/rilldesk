@@ -161,6 +161,9 @@ ApplicationWindow {
                 root.toast(qsTr("正在停止任务并保存会话，完成后将自动退出。"))
             else if (dialogs.page !== "quit")
                 dialog("quit")
+        } else if (!desk.prepareClose()) {
+            close.accepted = false
+            quitting = false
         }
     }
     onNarrowChanged: sideOpen = !narrow

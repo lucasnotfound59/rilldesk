@@ -61,6 +61,7 @@ public:
     Q_INVOKABLE bool send(const QString &text);
     Q_INVOKABLE void stop() { conversations.stop(); }
     Q_INVOKABLE void stopAll();
+    Q_INVOKABLE bool prepareClose();
     Q_INVOKABLE void decide(bool accepted) { conversations.decide(accepted); }
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE QString highlight(const QString &line, const QString &path = {}) const;

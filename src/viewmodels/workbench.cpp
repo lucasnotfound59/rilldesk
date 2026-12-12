@@ -100,12 +100,21 @@ void Workbench::stopAll() {
         job->stop();
 }
 
+bool Workbench::prepareClose() {
+    return persistDraft();
+}
+
 void Workbench::refreshNavigation() {
-    projectList = store.projects();
+    const auto projects = store.projects();
+    const auto sessions = store.sessions();
+    // A live workspace always has a project and a tab. Keep the cached
+    // navigation available if SQLite is temporarily unreadable.
+    if (active && (projects.isEmpty() || sessions.isEmpty()))
+        return;
+    projectList = projects;
     tabList.clear();
     workspaceList.clear();
     QHash<qint64, int> positions;
-    const auto sessions = store.sessions();
     for (const auto &row : sessions) {
         const auto session = describe(row.toMap());
         if (session.value("closed").toBool() || session.value("archived").toBool())
@@ -140,7 +149,9 @@ void Workbench::refreshNavigation() {
 
 void Workbench::refresh(qint64 session) {
     if (session == active) {
-        record = store.session(active);
+        const auto current = store.session(active);
+        if (!current.isEmpty())
+            record = current;
         emit currentChanged();
     }
     refreshNavigation();
