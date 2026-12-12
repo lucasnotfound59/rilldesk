@@ -11,7 +11,9 @@ Rectangle {
     readonly property var desk: shell.desk
     readonly property var repo: shell.repo
     readonly property bool gitChanges: shell.hasGit && mode !== "agent"
-    property string view: "changes"
+    // The first Git scan is asynchronous. Respect manual tab choices on subsequent refreshes.
+    property string selectedView: ""
+    readonly property string view: selectedView || (shell.demo || shell.changes.length ? "changes" : "files")
     property string mode: "diff"
     property bool filtering: false
     property bool showHistory: false
@@ -31,7 +33,7 @@ Rectangle {
             mode = "diff"
             showHistory = false
             hideFilter()
-            view = shell.demo || shell.hasGit || shell.changes.length ? "changes" : "files"
+            selectedView = ""
         }
         if (mode !== "diff" && (!shell.hasGit || mode === "agent" && desk.changes.length === 0))
             mode = "diff"
@@ -41,8 +43,10 @@ Rectangle {
     function open(row, path, folder) {
         if (folder)
             tree.toggle(row)
-        else
+        else {
+            selectedView = view
             shell.inspector(path, view === "files" ? "file" : mode)
+        }
     }
     function hideFilter() {
         filtering = false
@@ -120,14 +124,14 @@ Rectangle {
                 glyph: "files"
                 text: qsTr("文件")
                 selected: pane.view === "files"
-                onClicked: pane.view = "files"
+                onClicked: pane.selectedView = "files"
             }
             PanelTab {
                 objectName: "changesTab"
                 glyph: "file-diff"
                 text: qsTr("变更")
                 selected: pane.view === "changes"
-                onClicked: pane.view = "changes"
+                onClicked: pane.selectedView = "changes"
             }
             Item { Layout.fillWidth: true }
             ActionButton {

@@ -26,7 +26,7 @@ public:
 
     QVariantList projects() const;
     QVariantList sessions() const;
-    void search(const QString &term);
+    void search(const QString &term, bool demo);
     QVariantMap session(qint64 id) const;
     qint64 initialSession(qint64 legacySelection) const;
     qint64 openProject(const QString &path, const QString &name);

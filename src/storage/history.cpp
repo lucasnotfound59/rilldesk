@@ -51,11 +51,14 @@ Result matches(const QSqlDatabase &db, const QString &term, const QVariantList &
 }
 }
 
-void Store::search(const QString &term) {
+void Store::search(const QString &term, bool demo) {
     if (cancellation)
         cancellation->store(true);
     cancellation = std::make_shared<std::atomic_bool>(false);
-    const auto snapshot = sessions();
+    auto snapshot = sessions();
+    snapshot.removeIf([demo](const QVariant &row) {
+        return row.toMap().value("demo").toBool() != demo;
+    });
     if (term.isEmpty()) {
         emit historyReady(snapshot);
         return;

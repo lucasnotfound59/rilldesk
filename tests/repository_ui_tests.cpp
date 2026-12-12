@@ -170,6 +170,12 @@ private slots:
 
         const auto row = "file_" + path;
         const auto stage = "stage_" + path;
+        QTRY_VERIFY(ui.item("changesTab")->property("selected").toBool());
+        QTRY_VERIFY(ui.item(stage) && ui.item(stage)->isEnabled());
+        QVERIFY(ui.click("filesTab"));
+        repo->refresh();
+        QTRY_VERIFY(!repo->busy());
+        QVERIFY(ui.item("filesTab")->property("selected").toBool());
         QVERIFY(ui.click("changesTab"));
         QTRY_VERIFY(ui.item(stage) && ui.item(stage)->isEnabled());
         QVERIFY(ui.click(row));

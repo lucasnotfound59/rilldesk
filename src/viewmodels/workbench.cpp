@@ -281,11 +281,19 @@ void Workbench::archive() {
     if (!persistDraft() || !store.archive(workspace, true))
         return;
     const auto old = workspace;
-    auto next = store.initialSession(0);
+    qint64 next = 0;
+    for (const auto &item : std::as_const(workspaceList)) {
+        const auto row = item.toMap();
+        if (row.value("workspace") != record.value("workspace") && row.value("demo") == record.value("demo")) {
+            next = row.value("selected").toLongLong();
+            break;
+        }
+    }
     if (!next)
         next = store.createWorkspace(record.value("project").toLongLong(), "Codex");
     select(next);
-    commands.take(old)->deleteLater();
+    if (old != workspace)
+        commands.take(old)->deleteLater();
     emit notice(tr("工作区已归档，可从历史记录重新打开。"));
 }
 

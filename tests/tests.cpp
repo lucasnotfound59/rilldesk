@@ -329,6 +329,29 @@ private slots:
         QVERIFY(!desk.anyRunning());
     }
 
+    void localHistoryExcludesExamples() {
+        Workbench desk(":memory:");
+        const auto example = desk.current()["id"].toLongLong();
+        desk.openProject(QUrl::fromLocalFile(workspace.path()));
+        desk.rename("Alpha");
+        const auto local = desk.current()["id"].toLongLong();
+        QSignalSpy results(&desk, &Workbench::historyReady);
+        desk.searchHistory("");
+        QCOMPARE(results.takeFirst().first().toList().size(), 1);
+        desk.searchHistory("300ms");
+        QVERIFY(results.takeFirst().first().toList().isEmpty());
+        desk.archive();
+        QVERIFY(!desk.current()["demo"].toBool());
+        QVERIFY(desk.current()["id"].toLongLong() != local);
+        desk.searchHistory("Alpha");
+        const auto archived = results.takeFirst().first().toList();
+        QCOMPARE(archived.size(), 1);
+        QVERIFY(archived.first().toMap()["archived"].toBool());
+        desk.select(example);
+        desk.searchHistory("Alpha");
+        QVERIFY(results.takeFirst().first().toList().isEmpty());
+    }
+
     void profileAndRestore() {
         const auto db = workspace.filePath("test.sqlite");
         const auto local = QUrl::fromLocalFile(workspace.path());
