@@ -50,6 +50,7 @@ add_library(relay_core STATIC
     src/codex.cpp src/codex.h
     src/agentregistry.h src/agentregistry.cpp
     src/stdioagent.h src/stdioagent.cpp
+    src/taskprocess.h src/taskprocess.cpp
     src/jsonrpcagent.h src/jsonrpcagent.cpp
     src/pi.h src/pi.cpp
     src/acp.h src/acp.cpp

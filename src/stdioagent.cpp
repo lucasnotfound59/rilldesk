@@ -9,7 +9,7 @@ StdioAgent::StdioAgent(QString name, QString executable, QObject *parent)
     timeout.setSingleShot(true);
     connect(&timeout, &QTimer::timeout, this, [this] {
         if (state == Closing)
-            process.kill();
+            process.killTree();
         else if (state == Stopping)
             finish();
         else if (state == Starting)
@@ -39,10 +39,6 @@ StdioAgent::~StdioAgent() {
     // Normally shutdown has finished asynchronously before the adapter is released.
     // The owner can also be destroyed while a turn is in progress (application exit).
     process.disconnect(this);
-    if (process.state() != QProcess::NotRunning) {
-        process.kill();
-        process.waitForFinished(1000);
-    }
 }
 
 void StdioAgent::launch(const Turn &input, const QStringList &arguments) {

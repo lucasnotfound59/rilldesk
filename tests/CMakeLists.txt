@@ -50,3 +50,13 @@ add_executable(relay_filetree_tests filetree_tests.cpp)
 target_link_libraries(relay_filetree_tests PRIVATE relay_core Qt6::Test)
 add_test(NAME filetree COMMAND relay_filetree_tests)
 set_tests_properties(filetree PROPERTIES TIMEOUT 30)
+
+find_package(Qt6 REQUIRED COMPONENTS Network)
+add_executable(relay_process_fixture taskprocess_fixture.cpp)
+target_link_libraries(relay_process_fixture PRIVATE Qt6::Network)
+add_executable(relay_process_tests taskprocess_tests.cpp)
+target_link_libraries(relay_process_tests PRIVATE relay_core Qt6::Network Qt6::Test)
+add_dependencies(relay_process_tests relay_process_fixture)
+add_test(NAME taskprocess COMMAND relay_process_tests)
+set_tests_properties(taskprocess PROPERTIES TIMEOUT 45
+    ENVIRONMENT "QT_FATAL_WARNINGS=1;RELAY_PROCESS_FIXTURE=$<TARGET_FILE:relay_process_fixture>")

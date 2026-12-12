@@ -1,8 +1,8 @@
 #pragma once
 
 #include "agent.h"
+#include "taskprocess.h"
 #include <QJsonObject>
-#include <QProcess>
 #include <QQueue>
 #include <QTimer>
 #include <functional>
@@ -52,7 +52,7 @@ private:
     State state = Idle;
     QString name;
     QString executable;
-    QProcess process;
+    TaskProcess process;
     QTimer timeout;
     QByteArray buffer;
     QString finalError;
