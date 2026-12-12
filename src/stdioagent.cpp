@@ -119,12 +119,60 @@ void StdioAgent::readLines(bool last) {
     buffer.remove(0, start);
 }
 
+void StdioAgent::ask(const QJsonValue &id, ApprovalCard card, const Object &accept,
+                     const Object &decline, const Object &cancel) {
+    approvals.enqueue({id, std::move(card), accept, decline, cancel});
+    if (approvals.size() == 1)
+        showNext();
+}
+
+void StdioAgent::showNext() {
+    // Only presentation is language-dependent. IDs and all three replies stay unchanged.
+    QVariantMap card;
+    if (!approvals.isEmpty()) {
+        card = approvals.head().render();
+        card.insert("canAccept", !approvals.head().accept.isEmpty());
+    }
+    emit approval(card);
+}
+
+void StdioAgent::retranslate() {
+    if (!approvals.isEmpty() && (state == Starting || state == Running))
+        showNext();
+}
+
+void StdioAgent::resolved(const QJsonValue &id) {
+    for (int i = 0; i < approvals.size(); ++i) {
+        if (approvals.at(i).id == id) {
+            approvals.removeAt(i);
+            if (i == 0)
+                showNext();
+            return;
+        }
+    }
+}
+
+void StdioAgent::decide(bool accept) {
+    if ((state != Starting && state != Running) || approvals.isEmpty() || (accept && approvals.head().accept.isEmpty()))
+        return;
+    const auto choice = approvals.dequeue();
+    reply(choice.id, accept ? choice.accept : choice.decline);
+    showNext();
+}
+
 void StdioAgent::interrupt() {
     if (state == Starting || state == Idle) {
         finish({}, true);
     } else if (state == Running) {
         state = Stopping;
         timeout.start(5000);
+        if (!approvals.isEmpty()) {
+            while (!approvals.isEmpty()) {
+                const auto choice = approvals.dequeue();
+                reply(choice.id, choice.cancel);
+            }
+            showNext();
+        }
         cancel();
     }
 }
@@ -136,6 +184,10 @@ void StdioAgent::finish(const QString &error, bool canceled) {
     finalError = interrupted ? QString() : error;
     state = Closing;
     timeout.stop();
+    if (!approvals.isEmpty()) {
+        approvals.clear();
+        showNext();
+    }
     if (process.state() == QProcess::NotRunning) {
         exited(0);
         return;

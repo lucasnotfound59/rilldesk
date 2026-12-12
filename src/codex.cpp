@@ -11,8 +11,7 @@ void Codex::start(const Turn &input) {
 }
 
 void Codex::connected() {
-    request("initialize", {{"clientInfo", Object{{"name", "relay_desktop"}, {"title", "Relay"},
-                                                {"version", "0.1.0"}}}});
+    request("initialize", {{"clientInfo", clientInfo("relay_desktop")}});
 }
 
 void Codex::result(const QString &method, const Object &payload) {
@@ -158,17 +157,17 @@ void Codex::serverRequest(const QString &method, const QJsonValue &id, const Obj
         reply(id, deny);
         return;
     }
-    QString title = command ? tr("请求运行命令") : tr("请求修改文件");
+    const char *title = command ? QT_TR_NOOP("请求运行命令") : QT_TR_NOOP("请求修改文件");
     QString detail = command ? p["command"].toString() : changePaths.value(p["itemId"].toString());
-    QString scope = tr("允许一次");
+    const char *scope = QT_TR_NOOP("允许一次");
     Object allow{{"decision", "accept"}};
     const QString root = p["grantRoot"].toString();
     const auto network = p["networkApprovalContext"].toObject();
     if (permissions) {
         // Show all requested permissions. An explicit approval never lasts beyond this turn.
         const auto grants = p["permissions"].toObject();
-        title = tr("请求本轮额外权限");
-        scope = tr("本轮允许");
+        title = QT_TR_NOOP("请求本轮额外权限");
+        scope = QT_TR_NOOP("本轮允许");
         if (!grants.isEmpty()) {
             detail = QString::fromUtf8(QJsonDocument(grants).toJson(QJsonDocument::Indented)).trimmed();
             allow = Object{{"permissions", grants}, {"scope", "turn"}};
@@ -176,27 +175,28 @@ void Codex::serverRequest(const QString &method, const QJsonValue &id, const Obj
             detail.clear();
         }
     } else if (files && !root.isEmpty()) {
-        title = tr("请求本会话的目录写入权限");
-        scope = tr("本会话允许");
+        title = QT_TR_NOOP("请求本会话的目录写入权限");
+        scope = QT_TR_NOOP("本会话允许");
         detail = root;
     } else if (command && !network.isEmpty()) {
-        title = tr("请求网络访问");
+        title = QT_TR_NOOP("请求网络访问");
         detail = network["host"].toString().isEmpty() ? QString() :
                  network["protocol"].toString() + "://" + network["host"].toString() + "\n" + detail;
     } else if (command && p["kind"] == "writeStdin") {
-        title = tr("请求向终端发送输入");
+        title = QT_TR_NOOP("请求向终端发送输入");
     }
-    if (detail.trimmed().isEmpty()) {
-        detail = tr("缺少操作详情，无法批准此请求。");
+    const bool identified = !detail.trimmed().isEmpty();
+    if (!identified)
         allow = {};
-    }
-    if (const QString dir = p["cwd"].toString(); !dir.isEmpty())
-        detail += "\n" + dir;
-    ask(id, {{"title", title}, {"detail", detail}, {"reason", p["reason"].toString()}, {"scope", scope}},
-        allow, deny, permissions ? deny : Object{{"decision", "cancel"}});
+    const auto card = [title, scope, detail, identified, dir = p["cwd"].toString(), reason = p["reason"].toString()] {
+        QString text = identified ? detail : tr("缺少操作详情，无法批准此请求。");
+        if (!dir.isEmpty())
+            text += "\n" + dir;
+        return QVariantMap{{"title", tr(title)}, {"detail", text}, {"reason", reason}, {"scope", tr(scope)}};
+    };
+    ask(id, card, allow, deny, permissions ? deny : Object{{"decision", "cancel"}});
 }
 
 void Codex::cancel() {
-    cancelApprovals();
     request("turn/interrupt", {{"threadId", turn.thread}, {"turnId", turnId}});
 }

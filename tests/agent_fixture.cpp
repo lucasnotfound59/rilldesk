@@ -48,7 +48,7 @@ static void recordCancel(const QString &name) {
 
 static void pi(const QString &mode, const QStringList &args) {
     QStringList expected{"--mode", "rpc"};
-    if (mode != "pi-extension")
+    if (mode != "pi-extension" && mode != "pi-translate")
         expected << "--no-approve" << "--no-extensions" << "--no-skills" << "--no-prompt-templates"
                  << "--tools" << "read,grep,find,ls";
     if (mode == "pi-resume" || mode == "pi-mismatch")
@@ -78,6 +78,20 @@ static void pi(const QString &mode, const QStringList &args) {
                       {"data", Object{{"disposition", mode == "pi-handled" ? "handled" : "started"}}}});
     if (mode == "pi-handled")
         return;
+    if (mode == "pi-translate") {
+        writeMessage({{"type", "extension_ui_request"}, {"id", "first"}, {"method", "confirm"},
+                      {"title", "确认"}, {"message", "允许一次"}});
+        writeMessage({{"type", "extension_ui_request"}, {"id", "second"}, {"method", "confirm"},
+                      {"message", "请求运行命令"}});
+        writeMessage({{"type", "message_update"},
+                      {"assistantMessageEvent", Object{{"type", "text_delta"}, {"delta", "queued"}}}});
+        const auto first = readMessage();
+        const auto second = readMessage();
+        EXPECT(first["id"] == "first" && first["confirmed"].toBool());
+        EXPECT(second["id"] == "second" && second["confirmed"] == false);
+        writeMessage({{"type", "agent_settled"}, {"aborted", false}});
+        return;
+    }
     if (mode == "pi-extension") {
         writeMessage({{"type", "extension_ui_request"}, {"id", "select"}, {"method", "select"}});
         const auto selection = readMessage();
@@ -131,14 +145,13 @@ static void chunk(const QString &text, const QString &session = "acp-thread") {
     update({{"sessionUpdate", "agent_message_chunk"}, {"content", Object{{"type", "text"}, {"text", text}}}}, session);
 }
 
-static void permission(int id, const QString &session, bool allow) {
+static void permission(int id, const QString &session, bool allow, const Object &tool = {{"toolCallId", "t"}}) {
     Array options{Object{{"kind", "allow_always"}, {"optionId", "always"}},
                   Object{{"kind", "reject_once"}, {"optionId", "deny"}}};
     if (allow)
         options.append(Object{{"kind", "allow_once"}, {"optionId", "once"}});
     writeMessage({{"jsonrpc", "2.0"}, {"method", "session/request_permission"}, {"id", id},
-                  {"params", Object{{"sessionId", session}, {"toolCall", Object{{"toolCallId", "t"}}},
-                                    {"options", options}}}});
+                  {"params", Object{{"sessionId", session}, {"toolCall", tool}, {"options", options}}}});
 }
 
 static void decision(int id, const QString &expected = {}) {
@@ -153,6 +166,7 @@ static void acp(const QString &mode, const QStringList &args) {
     const QStringList expected{"--acp", "two words", "$HOME", ";"};
     EXPECT(args == expected);
     const auto hello = rpc("initialize");
+    EXPECT(hello["params"]["clientInfo"]["version"] == "9.8.7-test");
     EXPECT(hello["params"]["protocolVersion"].toInt() == 1);
     EXPECT(hello["params"]["clientCapabilities"].toObject().isEmpty());
     Object capabilities{{"loadSession", mode != "acp-unavailable"}};
@@ -194,7 +208,12 @@ static void acp(const QString &mode, const QStringList &args) {
     permission(51, "other", true);
     decision(51);
     permission(52, "acp-thread", true);
-    permission(53, "acp-thread", false);
+    if (mode == "acp-translate") {
+        permission(53, "acp-thread", false, {{"toolCallId", "second"}, {"rawInput", "确认"}});
+        chunk("queued");
+    } else {
+        permission(53, "acp-thread", false);
+    }
     if (mode == "acp-cancel") {
         decision(52);
         decision(53);
@@ -215,7 +234,9 @@ static void acp(const QString &mode, const QStringList &args) {
 }
 
 static void codex(const QString &mode) {
-    reply(rpc("initialize", false), {});
+    const auto hello = rpc("initialize", false);
+    EXPECT(hello["params"]["clientInfo"]["version"] == (mode == "codex-stream" ? "0.0.0" : "9.8.7-test"));
+    reply(hello, {});
     rpc("initialized", false);
     const auto thread = rpc("thread/resume", false);
     EXPECT(thread["params"]["threadId"] == "c" && thread["params"]["approvalsReviewer"] == "user");
@@ -239,11 +260,23 @@ static void codex(const QString &mode) {
     event("item/started", {{"item", Object{{"type", "commandExecution"}, {"id", "cmd"}, {"command", "test"}}}});
     event("item/commandExecution/outputDelta", {{"delta", "output"}});
     event("item/completed", {{"item", Object{{"type", "commandExecution"}, {"id", "cmd"}, {"status", "completed"}}}});
+    fields.insert("reason", "允许一次");
     fields.insert("permissions", Object{{"network", Object{{"enabled", true}}}});
     writeMessage({{"id", "access"}, {"method", "item/permissions/requestApproval"}, {"params", fields}});
+    if (mode == "codex-translate") {
+        Object second = fields;
+        second.insert("cwd", "fixture cwd");
+        second.insert("reason", "请求运行命令");
+        writeMessage({{"id", "edit"}, {"method", "item/fileChange/requestApproval"}, {"params", second}});
+        event("item/agentMessage/delta", {{"delta", "queued"}});
+    }
     const auto answer = readMessage();
     EXPECT(answer["id"] == "access" && answer["result"]["scope"] == "turn");
     EXPECT(answer["result"]["permissions"] == fields.value("permissions"));
+    if (mode == "codex-translate") {
+        const auto reject = readMessage();
+        EXPECT(reject["id"] == "edit" && reject["result"]["decision"] == "decline");
+    }
     turn["status"] = "completed";
     event("turn/completed", {{"turn", turn}});
 }

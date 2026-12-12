@@ -58,7 +58,7 @@ void Acp::start(const Turn &input) {
 void Acp::connected() {
     // Never advertise client-side file or terminal access. The CLI controls its own tools.
     request("initialize", {{"protocolVersion", 1}, {"clientCapabilities", Object{}},
-                           {"clientInfo", Object{{"name", "relay"}, {"title", "Relay"}, {"version", "0.1.0"}}}});
+                           {"clientInfo", clientInfo("relay")}});
 }
 
 void Acp::result(const QString &method, const Object &payload) {
@@ -247,14 +247,16 @@ void Acp::serverRequest(const QString &method, const QJsonValue &id, const Objec
             reject = option["optionId"].toString();
     }
     const bool identified = !title.trimmed().isEmpty() || !detail.isEmpty();
-    const auto reason = !identified ? tr("缺少操作详情，无法批准此请求。")
-                      : allow.isEmpty() ? tr("该程序未提供单次授权选项。") : QString();
-    ask(id, {{"title", title.isEmpty() ? tr("请求调用工具") : title}, {"detail", detail}, {"reason", reason}},
-        !identified || allow.isEmpty() ? Object{} : selected(allow),
+    const auto card = [title, detail, identified, single = !allow.isEmpty()] {
+        const auto reason = !identified ? tr("缺少操作详情，无法批准此请求。")
+                          : !single ? tr("该程序未提供单次授权选项。") : QString();
+        return QVariantMap{{"title", title.isEmpty() ? tr("请求调用工具") : title}, {"detail", detail},
+                           {"reason", reason}, {"scope", tr("允许一次")}};
+    };
+    ask(id, card, !identified || allow.isEmpty() ? Object{} : selected(allow),
         reject.isEmpty() ? cancelled : selected(reject), cancelled);
 }
 
 void Acp::cancel() {
-    cancelApprovals();
     notify("session/cancel", {{"sessionId", turn.thread}});
 }
