@@ -200,6 +200,20 @@ private slots:
         QCOMPARE(ready.size(), 0);
     }
 
+    void titleOnlyApproval() {
+        auto agent = make("ACP", "acp-title");
+        QSignalSpy approvals(agent.get(), &Agent::approval);
+        QSignalSpy done(agent.get(), &Agent::finished);
+        agent->start({root, {}, "hello\n世界", {}, true});
+        QTRY_COMPARE(approvals.size(), 1);
+        const auto card = approvals.first().first().toMap();
+        QVERIFY(card["canAccept"].toBool());
+        QCOMPARE(card["detail"].toString(), QString(300, u'x') + " 末尾");
+        agent->decide(true);
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done.first().first().toString(), "");
+    }
+
     void acp_data() {
         QTest::addColumn<QByteArray>("mode");
         QTest::newRow("new") << QByteArray("acp-new");

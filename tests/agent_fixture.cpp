@@ -201,6 +201,13 @@ static void acp(const QString &mode, const QStringList &args) {
     const auto prompt = rpc("session/prompt");
     EXPECT(prompt["params"]["sessionId"] == "acp-thread");
     EXPECT(prompt["params"]["prompt"][0]["text"] == "hello\n世界");
+    if (mode == "acp-title") {
+        permission(49, "acp-thread", true, {{"toolCallId", "title-only"},
+                                          {"title", QString(300, u'x') + " 末尾"}});
+        decision(49, "once");
+        reply(prompt, {{"stopReason", "end_turn"}});
+        return;
+    }
     chunk("foreign", "other");
     for (const auto &part : {"答", "复"})
         update({{"sessionUpdate", "agent_message_chunk"}, {"messageId", "a"},

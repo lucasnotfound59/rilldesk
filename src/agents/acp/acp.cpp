@@ -25,7 +25,7 @@ QJsonObject merge(QJsonObject tool, const QJsonObject &update) {
 QString describeInput(const QJsonObject &tool) {
     QStringList details;
     const auto input = tool["rawInput"];
-    if (input.isObject() || input.isArray())
+    if (!input.toObject().isEmpty() || !input.toArray().isEmpty())
         details << QString::fromUtf8(QJsonDocument::fromVariant(input.toVariant()).toJson(QJsonDocument::Indented)).trimmed();
     else if (input.isString())
         details << input.toString();
@@ -250,7 +250,10 @@ void Acp::serverRequest(const QString &method, const QJsonValue &id, const Objec
     const auto card = [title, detail, identified, single = !allow.isEmpty()] {
         const auto reason = !identified ? tr("缺少操作详情，无法批准此请求。")
                           : !single ? tr("该程序未提供单次授权选项。") : QString();
-        return QVariantMap{{"title", title.isEmpty() ? tr("请求调用工具") : title}, {"detail", detail},
+        // The card's header is elided. Only its scrollable body is copied and archived.
+        const bool titleOnly = detail.trimmed().isEmpty();
+        return QVariantMap{{"title", titleOnly || title.trimmed().isEmpty() ? tr("请求调用工具") : title},
+                           {"detail", titleOnly ? title : detail},
                            {"reason", reason}, {"scope", tr("允许一次")}};
     };
     ask(id, card, !identified || allow.isEmpty() ? Object{} : selected(allow),
