@@ -1,4 +1,5 @@
 #include "core/agentregistry.h"
+#include "agents/editpatches.h"
 #include "rendering/diff/review.h"
 #include "transport/stdiotransport.h"
 
@@ -8,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTranslator>
+#include <QUrl>
 #include <memory>
 
 // Mark every lookup, so tests can distinguish local strings from identical CLI text.
@@ -199,6 +201,30 @@ private slots:
         QTRY_COMPARE(done.size(), 1);
         QCOMPARE(done.first().first().toString(), "");
         QCOMPARE(ready.size(), 0);
+    }
+
+    void piAliases() {
+        // No actual file is required. Pi expands the home prefix before
+        // resolving relative paths. ACP filenames are already literal paths.
+        const auto project = QDir::home().filePath("relay-aliases");
+        const auto url = QUrl::fromLocalFile(project + "/src/a b.cpp").toString(QUrl::FullyEncoded);
+        const QStringList aliases{"@src/a b.cpp", "src/a b.cpp", "~/relay-aliases/src/a b.cpp",
+                                  "@~/relay-aliases/src/a b.cpp", QStringLiteral("src/a\u202fb.cpp"), url};
+        EditPatches edits;
+        for (const auto &name : aliases)
+            edits.patch(project, name, "--- " + name + "\n+++ " + name + "\n@@ -1 +1 @@\n-a\n+b\n");
+        edits.patch(project, {}, "--- @src/a b.cpp\n+++ @src/a b.cpp\n@@ -1 +1 @@\n-b\n+c\n");
+        edits.patch(project, "~/outside", "--- ~/outside\n+++ ~/outside\n@@ -1 +1 @@\n-a\n+b\n");
+        const Review::Patch pi(edits.snapshot());
+        QCOMPARE(pi.changes().size(), 1);
+        QCOMPARE(pi.changes().first().toMap()["path"].toString(), "src/a b.cpp");
+        QCOMPARE(pi.changes().first().toMap()["added"].toInt(), aliases.size() + 1);
+        EditPatches literal;
+        literal.replace(project, "@src/a.cpp", "original", "new");
+        literal.replace(project, "~/outside", "original", "new");
+        const Review::Patch acp(literal.snapshot());
+        QVERIFY(!acp.inspect("@src/a.cpp").isEmpty());
+        QVERIFY(!acp.inspect("~/outside").isEmpty());
     }
 
     void editDiff_data() {

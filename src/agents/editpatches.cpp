@@ -2,6 +2,8 @@
 #include "rendering/diff/review.h"
 
 #include <QDir>
+#include <QRegularExpression>
+#include <QUrl>
 #include <algorithm>
 #include <utility>
 
@@ -19,6 +21,32 @@ QString relativePath(const QString &directory, const QString &file) {
     path = QDir::cleanPath(path);
     if (QDir::isAbsolutePath(path) || path == "." || path == ".." || path.startsWith("../"))
         return {};
+    return path;
+}
+
+// Pi normalizes its tool argument before resolving it against the working
+// directory. ACP supplies literal filenames and must bypass this expansion.
+QString piPath(QString path) {
+    static const QRegularExpression spaces(QStringLiteral("[\u00A0\u2000-\u200A\u202F\u205F\u3000]"));
+    path.replace(spaces, " ");
+    if (path.startsWith('@'))
+        path.remove(0, 1);
+#ifdef Q_OS_WIN
+    static const QRegularExpression drive(R"(^/(?:mnt/|cygdrive/)?([a-z])(?:/|$))",
+                                          QRegularExpression::CaseInsensitiveOption);
+    const auto match = drive.match(path);
+    if (match.hasMatch() && !path.contains('\\'))
+        path = match.captured(1).toUpper() + ":/" + path.sliced(match.capturedEnd());
+    path = QDir::fromNativeSeparators(path);
+#endif
+    if (path == "~" || path.startsWith("~/"))
+        return QDir::homePath() + path.sliced(1);
+    if (path.startsWith("file://")) {
+        QUrl url(path, QUrl::StrictMode);
+        if (url.host() == "localhost")
+            url.setHost({});
+        return url.toLocalFile();
+    }
     return path;
 }
 
@@ -141,7 +169,8 @@ void EditPatches::patch(const QString &directory, const QString &file, const QSt
     const auto to = unified.sliced(end + 5, body - end - 5).section('\t', 0, 0);
     // Pi uses the literal tool path on both sides, even for paths beginning
     // with a/ or b/. Prefer the original argument over parsing those prefixes.
-    const auto path = relativePath(directory, file.isEmpty() ? (to == "/dev/null" ? from : to) : file);
+    const auto raw = file.isEmpty() ? (to == "/dev/null" ? from : to) : file;
+    const auto path = relativePath(directory, piPath(raw));
     if (!path.isEmpty())
         add(path, headers(path, from == "/dev/null", to == "/dev/null"), QStringView(unified).sliced(body + 1));
 }
