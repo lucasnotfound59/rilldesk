@@ -1,0 +1,22 @@
+add_executable(relay_fixture fixture.cpp)
+target_link_libraries(relay_fixture PRIVATE Qt6::Core)
+
+qt_add_executable(relay_tests tests.cpp)
+target_link_libraries(relay_tests PRIVATE relay_core relay_ui Qt6::Test)
+if(qt_kind STREQUAL "SHARED_LIBRARY")
+    set_property(TARGET relay_tests PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+endif()
+add_dependencies(relay_tests relay_fixture)
+add_test(NAME workbench COMMAND relay_tests)
+set_tests_properties(workbench PROPERTIES TIMEOUT 90
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;RELAY_FIXTURE=$<TARGET_FILE:relay_fixture>")
+foreach(scale 1.25 2)
+    add_test(NAME scaling_${scale} COMMAND relay_tests interface)
+    set_tests_properties(scaling_${scale} PROPERTIES TIMEOUT 45
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=${scale};RELAY_FIXTURE=$<TARGET_FILE:relay_fixture>")
+endforeach()
+foreach(size 1400x900 1280x800 1152x720 800x600)
+    add_test(NAME snapshot_${size} COMMAND relay --snapshot "${CMAKE_CURRENT_BINARY_DIR}/relay-${size}.png" --size ${size})
+    set_tests_properties(snapshot_${size} PROPERTIES TIMEOUT 20
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FATAL_WARNINGS=1")
+endforeach()

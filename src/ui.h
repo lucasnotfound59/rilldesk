@@ -1,0 +1,31 @@
+#pragma once
+
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QQuickStyle>
+#include <QQmlApplicationEngine>
+#include <QStyleHints>
+#include <QIcon>
+#include "workbench.h"
+
+inline void setupUi() {
+    QQuickStyle::setStyle("Basic");
+    QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+    for (const auto font : {"Inter-Regular", "Inter-SemiBold", "JetBrainsMono-Regular",
+                            "NotoSansSC-Regular", "NotoSansSC-SemiBold", "lucide"}) {
+        if (QFontDatabase::addApplicationFont(QStringLiteral(":/assets/fonts/%1.ttf").arg(font)) < 0)
+            qWarning() << "Unable to load font" << font;
+    }
+    for (auto script : {QChar::Script_Han, QChar::Script_Common})
+        QFontDatabase::setApplicationFallbackFontFamilies(script, {"Noto Sans SC"});
+    QFont base({"Inter", "Noto Sans SC"});
+    base.setPixelSize(14);
+    base.setHintingPreference(QFont::PreferNoHinting);
+    QGuiApplication::setFont(base);
+    QGuiApplication::setWindowIcon(QIcon(":/assets/relay.svg"));
+}
+
+inline void loadUi(QQmlApplicationEngine &engine, Workbench &desk) {
+    engine.setInitialProperties({{"desk", QVariant::fromValue(&desk)}});
+    engine.load(QUrl("qrc:/qml/Main.qml"));
+}
