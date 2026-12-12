@@ -20,3 +20,8 @@ foreach(size 1400x900 1280x800 1152x720 800x600)
     set_tests_properties(snapshot_${size} PROPERTIES TIMEOUT 20
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FATAL_WARNINGS=1")
 endforeach()
+
+add_executable(relay_text_tests transcript_tests.cpp)
+target_link_libraries(relay_text_tests PRIVATE relay_text Qt6::Test)
+add_test(NAME transcript COMMAND relay_text_tests)
+set_tests_properties(transcript PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

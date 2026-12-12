@@ -11,16 +11,49 @@ endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Sql)
 qt_standard_project_setup(REQUIRES 6.8)
 
+add_library(relay_text STATIC
+    src/review.cpp src/review.h
+    src/codeformat.cpp src/codeformat_p.h
+    src/transcript.cpp src/transcript.h
+)
+target_include_directories(relay_text PUBLIC src)
+target_link_libraries(relay_text PUBLIC Qt6::Gui)
+
+option(RELAY_USE_CMARK "Prefer cmark-gfm with extensions for GitHub Markdown" ON)
+if(RELAY_USE_CMARK)
+    find_path(CMARK_GFM_INCLUDE_DIR cmark-gfm.h PATH_SUFFIXES cmark-gfm)
+    find_path(CMARK_EXTENSIONS_INCLUDE_DIR cmark-gfm-core-extensions.h PATH_SUFFIXES cmark-gfm)
+    find_library(CMARK_GFM_LIBRARY NAMES cmark-gfm)
+    find_library(CMARK_EXTENSIONS_LIBRARY NAMES cmark-gfm-extensions)
+    if(CMARK_GFM_INCLUDE_DIR AND CMARK_EXTENSIONS_INCLUDE_DIR AND CMARK_GFM_LIBRARY AND CMARK_EXTENSIONS_LIBRARY)
+        target_compile_definitions(relay_text PRIVATE RELAY_HAS_CMARK)
+        target_include_directories(relay_text PRIVATE ${CMARK_GFM_INCLUDE_DIR} ${CMARK_EXTENSIONS_INCLUDE_DIR})
+        target_link_libraries(relay_text PRIVATE ${CMARK_EXTENSIONS_LIBRARY} ${CMARK_GFM_LIBRARY})
+    else()
+        message(STATUS "cmark-gfm with extensions unavailable, using Qt Markdown")
+    endif()
+endif()
+
+option(RELAY_USE_KSYNTAX "Prefer KF6 syntax definitions for code and diffs" ON)
+if(RELAY_USE_KSYNTAX)
+    find_package(KF6SyntaxHighlighting QUIET)
+    if(TARGET KF6::SyntaxHighlighting)
+        target_compile_definitions(relay_text PRIVATE RELAY_HAS_KSYNTAX)
+        target_link_libraries(relay_text PRIVATE KF6::SyntaxHighlighting)
+    else()
+        message(STATUS "KF6SyntaxHighlighting unavailable, using language-neutral highlighting")
+    endif()
+endif()
+
 add_library(relay_core STATIC
     src/agent.h src/demo.h src/demo.cpp
     src/codex.cpp src/codex.h
     src/store.cpp src/store.h
     src/messages.cpp src/messages.h
-    src/review.cpp src/review.h
     src/workbench.cpp src/workbench.h
 )
 target_include_directories(relay_core PUBLIC src)
-target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui)
+target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui relay_text)
 
 qt_add_executable(relay WIN32 MACOSX_BUNDLE src/main.cpp)
 set_target_properties(relay PROPERTIES
