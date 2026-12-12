@@ -21,7 +21,7 @@ public:
     void select(qint64 session, qint64 message = 0, int position = 0);
     void retranslate();
     void append(const Message &msg);
-    void change(const Message &msg);
+    bool change(const Message &msg);
     void assigned(qint64 temporary, qint64 durable);
     Q_INVOKABLE int earlier();
     Q_INVOKABLE void later();

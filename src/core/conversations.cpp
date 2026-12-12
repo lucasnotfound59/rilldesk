@@ -4,6 +4,17 @@
 #include <utility>
 
 Conversations::Conversations(Store &store) : store(store), timeline(store) {
+    // A reset, page load or retranslation can replace live rows with older
+    // SQLite values. Only the tail may acquire rows not yet assigned a DB ID.
+    connect(&timeline, &Messages::windowChanged, this, [this] {
+        const auto it = runs.constFind(active);
+        if (it == runs.cend())
+            return;
+        for (const auto &msg : it->writes.messages) {
+            if (!timeline.change(msg) && msg.id < 0)
+                timeline.append(msg);
+        }
+    });
     updateTimer.setSingleShot(true);
     updateTimer.setInterval(50);
     connect(&updateTimer, &QTimer::timeout, this, &Conversations::flush);
@@ -34,13 +45,6 @@ void Conversations::select(qint64 session, qint64 match, int offset) {
     const auto it = runs.constFind(active);
     if (it == runs.cend())
         return;
-    // Keep a pending tail visible if the history window is reloaded before a retry.
-    for (const auto &msg : it->writes.messages) {
-        if (msg.id < 0)
-            timeline.append(msg);
-        else
-            timeline.change(msg);
-    }
     if (it->writes.patch)
         emit patchChanged(active, *it->writes.patch);
     retry();
@@ -252,13 +256,8 @@ void Conversations::retranslate() {
     for (const auto &run : std::as_const(runs))
         if (run.adapter)
             run.adapter->retranslate();
-    timeline.retranslate();
     flush();
-    const auto it = runs.constFind(active);
-    if (it != runs.cend()) {
-        for (const auto &msg : it->writes.messages)
-            timeline.change(msg);
-    }
+    timeline.retranslate();
 }
 
 void Conversations::stop() {

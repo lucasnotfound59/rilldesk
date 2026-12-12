@@ -370,6 +370,99 @@ private slots:
         QCOMPARE(history.at(2).body, "second");
     }
 
+    void pendingHistory_data() {
+        QTest::addColumn<bool>("returnLatest");
+        QTest::newRow("jump to latest") << true;
+        QTest::newRow("page forward") << false;
+    }
+
+    void pendingHistory() {
+        QFETCH(bool, returnLatest);
+        const auto path = workspace.filePath(QString("pending-%1.sqlite").arg(returnLatest));
+        Store store(path);
+        const auto id = store.openProject(workspace.path(), "test");
+        const auto first = store.addMessage(id, "user", "match").id;
+        for (int i = 0; i < 170; ++i)
+            store.addMessage(id, "assistant", "older");
+        Conversations run(store);
+        run.select(id);
+        auto *agent = new StreamFixture;
+        QVERIFY(run.start(agent, {workspace.path(), {}, "question"}));
+        emit agent->assistant("one", "partial", false);
+        run.select(id, first);
+        auto *messages = run.messages();
+        QVERIFY(messages->hasLater());
+        const auto cleanup = qScopeGuard([] { QSqlDatabase::removeDatabase("history-lock"); });
+        auto other = QSqlDatabase::addDatabase("QSQLITE", "history-lock");
+        other.setDatabaseName(path);
+        QVERIFY(other.open());
+        QSqlQuery lock(other);
+        QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+        emit agent->assistant("one", "updated", true);
+        emit agent->assistant("two", "new reply", true);
+        emit agent->finished({}, false);
+        QVERIFY(run.saving(id));
+        if (returnLatest)
+            messages->latest();
+        else {
+            messages->later();
+            QVERIFY(messages->hasLater());
+            messages->later();
+        }
+        QVERIFY(!messages->hasLater());
+        const int last = messages->rowCount() - 1;
+        QCOMPARE(field(messages, last - 1, "body"), "updated");
+        QCOMPARE(field(messages, last, "body"), "new reply");
+        run.retranslate();
+        QCOMPARE(messages->rowCount(), last + 1);
+        if (messages->hasEarlier())
+            QVERIFY(messages->earlier() > 0);
+        QVERIFY(lock.exec("ROLLBACK"));
+        QTRY_VERIFY(!run.busy(id));
+        QCOMPARE(field(messages, messages->rowCount() - 2, "body"), "updated");
+        QCOMPARE(field(messages, messages->rowCount() - 1, "body"), "new reply");
+        QCOMPARE(store.history(id, 0, 500).size(), 174);
+    }
+
+    void closeWhileSaving() {
+        const auto path = workspace.filePath("close.sqlite");
+        Language language(false, "en");
+        const auto cleanup = qScopeGuard([] { QSqlDatabase::removeDatabase("quit-lock"); });
+        qint64 id = 0;
+        {
+            Workbench desk(path);
+            desk.newWorkspace(1, "Codex", "close test");
+            id = desk.current().value("id").toLongLong();
+            QQmlApplicationEngine engine;
+            loadUi(engine, desk, language);
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window);
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            auto other = QSqlDatabase::addDatabase("QSQLITE", "quit-lock");
+            other.setDatabaseName(path);
+            QVERIFY(other.open());
+            QSqlQuery lock(other);
+            QVERIFY(desk.send("hello"));
+            desk.addTab("Pi");
+            QVERIFY(desk.current().value("id").toLongLong() != id);
+            QVERIFY(lock.exec("BEGIN IMMEDIATE"));
+            QTRY_VERIFY(desk.tabs().first().toMap().value("saving").toBool());
+            QVERIFY(!window->close());
+            QTRY_VERIFY(findItem(window->contentItem(), "confirm"));
+            QVERIFY(click(window, "confirm"));
+            QTRY_VERIFY(window->property("quitting").toBool());
+            QVERIFY(!window->close());
+            QVERIFY(window->isVisible());
+            QVERIFY(lock.exec("ROLLBACK"));
+            QTRY_VERIFY(!desk.anyRunning());
+            QTRY_VERIFY(!window->isVisible());
+        }
+        Store reopened(path);
+        const auto history = reopened.history(id, 0, 10);
+        QCOMPARE(history.size(), 2);
+        QCOMPARE(history.last().state, "completed");
+    }
+
     void tabHistory() {
         const auto db = workspace.filePath("tabs.sqlite");
         qint64 sid = 0;
@@ -596,6 +689,41 @@ private slots:
         }
         QCOMPARE(QSettings().value("ui/language").toString(), "zh_CN");
         QSettings().remove("ui/language");
+    }
+
+    void streamingSearch() {
+        const QString body = "needle " + QString(33000, u'B');
+        const auto path = workspace.filePath("running-search.sqlite");
+        Language language(false, "en");
+        Workbench desk(path);
+        Store seed(path);
+        const auto tab = seed.createWorkspace(1, "Codex", "Streaming");
+        auto row = seed.addMessage(tab, "assistant", body, {}, "running");
+        desk.select(tab);
+        QQmlApplicationEngine engine;
+        loadUi(engine, desk, language);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *root = window->contentItem();
+        QTRY_VERIFY(findItem(root, "messagePages"));
+        QCOMPARE(findItem(root, "messagePages")->property("page").toInt(), 2);
+        QSignalSpy results(&desk, &Workbench::historyReady);
+        desk.searchHistory("needle");
+        QTRY_COMPARE(results.size(), 1);
+        const auto hit = results.takeFirst().first().toList().first().toMap();
+        QCOMPARE(hit["matchOffset"].toInt(), 0);
+        desk.select(tab, hit["matchId"].toLongLong(), hit["matchOffset"].toInt());
+        QTRY_VERIFY(findItem(root, "messagePages"));
+        auto *output = findItem(root, "messagePages");
+        QCOMPARE(output->property("page").toInt(), 0);
+        QVERIFY(output->property("pageText").toString().startsWith("needle"));
+        row.body += QString(17000, u'C');
+        desk.messages()->change(row);
+        QCOMPARE(output->property("page").toInt(), 0);
+        row.state = "completed";
+        desk.messages()->change(row);
+        QCOMPARE(output->property("page").toInt(), 0);
     }
 
     void longMessage() {

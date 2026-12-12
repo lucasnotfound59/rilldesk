@@ -25,7 +25,7 @@ Item {
     readonly property bool failed: statusText === "failed" || statusText === "declined" || statusText === "interrupted"
     readonly property bool running: statusText === "running" || statusText === "inProgress"
     readonly property int pad: user || issue ? 13 : 0
-    property bool unfolded: !prose && matched && matchOffset > 0
+    property bool unfolded: !prose && matched
     height: prose ? (longText ? longMessage.height : bubble.height) + (user ? 25 : 26) : activity.height
 
     Rectangle {
@@ -51,7 +51,7 @@ Item {
                 maximum: Math.min(450, card.shell.height * 0.47)
                 pageSize: card.pageSize
                 mono: false
-                follow: card.running
+                follow: card.running && !card.matched
                 matchOffset: card.matchOffset
                 source: card.body
                 stamp: card.stamp
@@ -167,7 +167,7 @@ Item {
                     matchOffset: card.matchOffset
                     source: card.body + (card.details && card.details !== card.body ? "\n\n" + card.details : "")
                     stamp: card.stamp
-                    follow: card.running
+                    follow: card.running && !card.matched
                     onCopyRequested: card.shell.desk.copy(source)
                 }
             }

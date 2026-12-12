@@ -692,6 +692,10 @@ To work with a local agent, add a project and check your configuration in Settin
         <translation>Wait for the current Git operation to finish.</translation>
     </message>
     <message>
+        <source>正在停止任务并保存会话，完成后将自动退出。</source>
+        <translation>Relay will quit when tasks have stopped and conversations are saved.</translation>
+    </message>
+    <message>
         <source>添加本地项目</source>
         <translation>Add local project</translation>
     </message>

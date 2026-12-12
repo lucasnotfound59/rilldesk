@@ -61,15 +61,19 @@ void Messages::select(qint64 session, qint64 message, int position) {
 }
 
 void Messages::retranslate() {
-    if (rows.isEmpty())
+    auto stored = rows.size();
+    while (stored && rows.at(stored - 1).id < 0)
+        --stored;
+    if (!stored)
         return;
-    const auto refreshed = store.history(selected, rows.last().id + 1, rows.size());
+    const auto refreshed = store.history(selected, rows.at(stored - 1).id + 1, stored);
     for (int i = 0; i < refreshed.size() && i < rows.size(); ++i) {
         if (rows[i].id == refreshed[i].id && rows[i].body != refreshed[i].body) {
             rows[i].body = refreshed[i].body;
             emit dataChanged(index(i), index(i), {Body});
         }
     }
+    emit windowChanged();
 }
 
 int Messages::earlier() {
@@ -117,13 +121,17 @@ void Messages::assigned(qint64 temporary, qint64 durable) {
     }
 }
 
-void Messages::change(const Message &msg) {
+bool Messages::change(const Message &msg) {
     for (int i = rows.size() - 1; i >= 0; --i) {
-        if (rows.at(i).id == msg.id) {
+        const auto &old = rows.at(i);
+        if (old.id == msg.id) {
+            if (old.body == msg.body && old.details == msg.details && old.state == msg.state)
+                return true;
             rows[i] = msg;
             emit dataChanged(index(i), index(i), {Body, Details, State});
             emit tailChanged();
-            break;
+            return true;
         }
     }
+    return false;
 }

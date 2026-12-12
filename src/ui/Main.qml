@@ -149,9 +149,12 @@ ApplicationWindow {
         if (repo.writing()) {
             close.accepted = false
             root.toast(qsTr("请等待当前 Git 操作完成。"))
-        } else if (!quitting && desk.anyRunning) {
+        } else if (desk.anyRunning) {
             close.accepted = false
-            dialog("quit")
+            if (quitting)
+                root.toast(qsTr("正在停止任务并保存会话，完成后将自动退出。"))
+            else if (dialogs.page !== "quit")
+                dialog("quit")
         }
     }
     onNarrowChanged: sideOpen = !narrow
