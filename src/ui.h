@@ -8,11 +8,9 @@
 #include <QIcon>
 #include "workbench.h"
 #include "language.h"
-#include "filetree.h"
 
 inline void setupUi() {
     QQuickStyle::setStyle("Basic");
-    qmlRegisterType<FileTree>("Relay", 1, 0, "FileTree");
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
     for (const auto font : {"Inter-Regular", "Inter-SemiBold", "JetBrainsMono-Regular",
                             "NotoSansSC-Regular", "NotoSansSC-SemiBold", "lucide"}) {

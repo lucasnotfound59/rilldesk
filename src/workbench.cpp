@@ -289,14 +289,16 @@ void Workbench::saveDraft(const QString &text) {
     if (draft == text)
         return;
     draft = text;
+    draftDirty = true;
     draftTimer.start(350);
 }
 
 void Workbench::persistDraft() {
-    if (draftTimer.isActive()) {
-        draftTimer.stop();
-        store.saveDraft(active, draft);
-    }
+    if (!draftDirty)
+        return;
+    draftTimer.stop();
+    store.saveDraft(active, draft);
+    draftDirty = false;
 }
 
 void Workbench::configure(const QString &model, bool writable, const QString &effort) {
@@ -325,6 +327,7 @@ bool Workbench::send(const QString &text) {
     const Turn turn{info.value("path").toString(), info.value("thread").toString(), prompt,
                     info.value("model").toString(), writable, info.value("effort").toString()};
     draftTimer.stop();
+    draftDirty = false;
     draft.clear();
     conversations.start(demo ? new Demo(name) : agents.create(name), turn);
     return true;

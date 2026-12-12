@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import Relay 1.0
 
 Rectangle {
     id: pane
@@ -93,7 +92,8 @@ Rectangle {
         function onChangesChanged() { Qt.callLater(pane.rebuild) }
         function onSelected() { Qt.callLater(pane.rebuild) }
     }
-    FileTree { id: tree; filter: filterInput.text }
+    readonly property var tree: desk.fileTree
+    Binding { target: pane.tree; property: "filter"; value: filterInput.text }
     component PanelTab: ActionButton {
         size: 13
         iconSize: 14
@@ -276,7 +276,7 @@ Rectangle {
             Layout.rightMargin: 5
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: tree
+            model: pane.tree
             ScrollBar.vertical: ScrollBar { width: 6 }
             delegate: TreeRow { panel: pane; width: list.width - 2 }
             LabelText {

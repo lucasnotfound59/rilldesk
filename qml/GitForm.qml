@@ -48,12 +48,13 @@ ColumnLayout {
         clip: true
         ScrollBar.vertical: ScrollBar { width: 7 }
         delegate: RowLayout {
+            id: stagedFile
             required property var modelData
             height: 29
             width: list.width - 10
-            FileBadge { filename: modelData.name }
-            LabelText { Layout.fillWidth: true; text: modelData.path; size: 13; elide: Text.ElideMiddle }
-            LabelText { text: modelData.status; color: T.muted; size: 12 }
+            FileBadge { filename: stagedFile.modelData.name }
+            LabelText { Layout.fillWidth: true; text: stagedFile.modelData.path; size: 13; elide: Text.ElideMiddle }
+            LabelText { text: stagedFile.modelData.status; color: T.muted; size: 12 }
         }
     }
     LabelText {

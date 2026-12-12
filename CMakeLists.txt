@@ -67,6 +67,7 @@ target_include_directories(relay_core PUBLIC src)
 target_link_libraries(relay_core PUBLIC Qt6::Sql Qt6::Gui Qt6::Concurrent relay_text)
 
 qt_add_executable(relay WIN32 MACOSX_BUNDLE src/main.cpp)
+target_compile_definitions(relay PRIVATE RELAY_VERSION="${PROJECT_VERSION}")
 set_target_properties(relay PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Relay"
     MACOSX_BUNDLE_GUI_IDENTIFIER "dev.relay.workbench"

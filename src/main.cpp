@@ -9,7 +9,7 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setOrganizationName("Relay");
     app.setApplicationName("Relay");
-    app.setApplicationVersion("0.4.0");
+    app.setApplicationVersion(RELAY_VERSION);
     QCommandLineParser parser;
     parser.addHelpOption();
     parser.addVersionOption();

@@ -165,6 +165,7 @@ private slots:
             QCOMPARE(desk.tabs().size(), 1);
             sid = desk.current()["id"].toLongLong();
             desk.saveDraft("pi draft");
+            QTest::qWait(475); // The single-shot autosave timer has fired before switching tabs.
             desk.pin(true);
             desk.rename("history project");
             desk.addTab("ACP");

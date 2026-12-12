@@ -2,6 +2,7 @@
 #include "command.h"
 #include "conversations.h"
 #include "profiles.h"
+#include "filetree.h"
 #include "repository.h"
 #include <QUrl>
 
@@ -15,6 +16,7 @@ class Workbench final : public QObject {
     Q_PROPERTY(bool anyRunning READ anyRunning NOTIFY navigationChanged)
     Q_PROPERTY(Messages *messages READ messages CONSTANT)
     Q_PROPERTY(Profiles *profiles READ profiles CONSTANT)
+    Q_PROPERTY(FileTree *fileTree READ fileTree CONSTANT)
     Q_PROPERTY(Repository *repository READ repository CONSTANT)
     Q_PROPERTY(Command *command READ command NOTIFY currentChanged)
 
@@ -29,6 +31,7 @@ public:
     bool anyRunning() const;
     Messages *messages() { return conversations.messages(); }
     Profiles *profiles() { return &agents; }
+    FileTree *fileTree() { return &tree; }
     Repository *repository() { return &repo; }
     Command *command() { return commands.value(workspace); }
 
@@ -75,12 +78,14 @@ private:
     Conversations conversations;
     Profiles agents;
     Repository repo;
+    FileTree tree;
     QHash<qint64, Command *> commands;
     QTimer draftTimer;
     QTimer dateTimer;
     qint64 active = 0;
     qint64 workspace = 0;
     QString draft;
+    bool draftDirty = false;
     QVariantMap record;
     QVariantList projectList;
     QVariantList workspaceList;

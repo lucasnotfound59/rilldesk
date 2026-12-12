@@ -21,6 +21,12 @@ foreach(size 1400x900 1280x800 1152x720 800x600)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FATAL_WARNINGS=1")
 endforeach()
 
+add_executable(relay_translation_tests translations.cpp)
+target_link_libraries(relay_translation_tests PRIVATE relay_ui Qt6::Test)
+add_test(NAME translations COMMAND relay_translation_tests)
+set_tests_properties(translations PROPERTIES TIMEOUT 45
+    ENVIRONMENT "RELAY_SOURCE=${PROJECT_SOURCE_DIR};RELAY_LUPDATE=$<TARGET_FILE:Qt6::lupdate>")
+
 add_executable(relay_text_tests transcript_tests.cpp)
 target_link_libraries(relay_text_tests PRIVATE relay_text Qt6::Test)
 add_test(NAME transcript COMMAND relay_text_tests)
