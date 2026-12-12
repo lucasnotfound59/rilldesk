@@ -198,6 +198,55 @@ int main() {
         QCOMPARE(table->rows(), 2);
     }
 
+    void boundedMarkdown() {
+        const auto sparse = QString("|x").repeated(300) + "|\n" + QString("|---").repeated(300)
+                            + "|\n" + QString("|x|\n").repeated(500);
+        const QStringList cases{
+            QString(4000, '>') + " nested",
+            QString("- ").repeated(4000) + "nested",
+            QString("`x` ").repeated(10000),
+            QString("- list\n").repeated(5000),
+            QString(150000, 'x'),
+            sparse
+        };
+        for (const auto &input : cases) {
+            const auto source = input + "\n  <img src=x> &lt; 中文 🦊\n";
+            const auto html = Transcript::markdown(source);
+            QVERIFY(!html.contains("<img", Qt::CaseInsensitive));
+            QVERIFY(html.size() < source.toHtmlEscaped().size() + 1024);
+            QTextDocument doc;
+            doc.setHtml(html);
+            QCOMPARE(doc.toPlainText(), source);
+        }
+    }
+
+    void denseCodeRemainsLiteral() {
+        const QString line = QString("1,").repeated(80) + " // <img src=x> &amp; 中文";
+        const auto code = (line + "\n").repeated(160) + "  return 1 < 2;";
+        const auto html = Transcript::markdown("```cpp\n" + code + "\n```");
+        QVERIFY(!html.contains("<img", Qt::CaseInsensitive));
+        QVERIFY(html.size() < 300 * 1024);
+        QTextDocument doc;
+        doc.setHtml(html);
+        QCOMPARE(doc.toPlainText(), code);
+        QCOMPARE(doc.find("return").charFormat().font().family(), "JetBrains Mono");
+        const auto diffLine = QString("1,").repeated(1700) + " // <x> &amp;";
+        const auto highlighted = Review::highlight(diffLine, "numbers.cpp");
+        QVERIFY(highlighted.size() < 8 * 1024);
+        doc.setHtml(highlighted);
+        QCOMPARE(doc.toPlainText(), diffLine);
+    }
+
+    void repeatedReferences() {
+        const auto text = QString("[a][ref] ").repeated(500)
+            + "\n\n[ref]: https://example.org/" + QString(9000, 'x');
+        const auto html = Transcript::markdown(text);
+        QVERIFY(html.size() < 512 * 1024);
+        QTextDocument doc;
+        doc.setHtml(html);
+        QVERIFY(doc.toPlainText().count('a') >= 500);
+    }
+
     void untrustedMarkdown() {
         const auto html = Transcript::markdown(
             "[web](https://example.com/test?q=one&b=two)\n"

@@ -1,5 +1,6 @@
 #include "transcript.h"
 #include "rendering/highlight/codeformat_p.h"
+#include <QRegularExpression>
 #include <QUrl>
 
 #ifdef RELAY_HAS_CMARK
@@ -11,9 +12,21 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextList>
 #endif
 
 namespace {
+// Keep all source text available for selection when Qt rich text would
+// generate too many blocks, deeply nested tags or a large sparse table.
+QString plain(const QString &text) {
+    // A span prevents Qt from stripping the first and last line breaks.
+    return "<div style=\"font-family:'Inter';font-size:15px;white-space:pre-wrap;line-height:140%;\"><span>"
+         + text.toHtmlEscaped() + "</span></div>";
+}
+
+constexpr int maxDepth = 48;
+constexpr int maxBlocks = 2048;
+
 QString webLink(const QString &value) {
     const QUrl url(value, QUrl::StrictMode);
     if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
@@ -46,7 +59,7 @@ QString codeBlock(cmark_node *node) {
         code.chop(1);
     const auto info = QString::fromUtf8(cmark_node_get_fence_info(node));
     const auto hint = info.section(' ', 0, 0).section('\t', 0, 0);
-    return "<pre>" + CodeFormat::html(code, hint) + "</pre>";
+    return "<pre><span>" + CodeFormat::html(code, hint) + "</span></pre>";
 }
 
 QString extension(cmark_node *node, bool enter) {
@@ -133,9 +146,21 @@ QString renderMarkdown(const QString &text) {
     auto iter = owned(cmark_iter_new(document.get()), cmark_iter_free);
     QString html;
     html.reserve(text.size() + 1024);
+    int depth = 0;
+    int cells = 0;
+    int events = 0;
     cmark_event_type event;
-    while ((event = cmark_iter_next(iter.get())) != CMARK_EVENT_DONE)
-        html += render(cmark_iter_get_node(iter.get()), event == CMARK_EVENT_ENTER);
+    while ((event = cmark_iter_next(iter.get())) != CMARK_EVENT_DONE) {
+        auto *node = cmark_iter_get_node(iter.get());
+        const bool enter = event == CMARK_EVENT_ENTER;
+        if (cmark_node_first_child(node))
+            depth += enter ? 1 : -1;
+        if (enter && QByteArrayView(cmark_node_get_type_string(node)) == "table_cell")
+            ++cells;
+        if (depth > maxDepth || cells > 1024 || ++events > 8192 || html.size() > 512 * 1024)
+            return plain(text);
+        html += render(node, enter);
+    }
     return html;
 }
 
@@ -146,7 +171,7 @@ class OfflineDocument final : public QTextDocument {
     QVariant loadResource(int, const QUrl &) override { return QByteArray(); }
 };
 
-void formatBlock(QTextBlock block) {
+void formatBlock(QTextBlock block, qsizetype &codeBudget) {
     auto style = block.blockFormat();
     const auto heading = style.headingLevel();
     const bool code = style.nonBreakableLines();
@@ -170,7 +195,11 @@ void formatBlock(QTextBlock block) {
     QTextCursor cursor(block);
     cursor.setBlockFormat(style);
     if (code) {
-        const auto html = CodeFormat::html(block.text(), style.stringProperty(QTextFormat::BlockCodeLanguage));
+        // Qt imports one code block per line. Share a budget across them.
+        const auto text = block.text();
+        const auto html = codeBudget <= 0 ? text.toHtmlEscaped()
+            : CodeFormat::html(text, style.stringProperty(QTextFormat::BlockCodeLanguage));
+        codeBudget -= html.size() - text.size();
         cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
         cursor.insertHtml("<span style=\"font-family:'JetBrains Mono';font-size:13px;white-space:pre-wrap;\">"
                           + html + "</span>");
@@ -217,18 +246,49 @@ void formatBlock(QTextBlock block) {
 QString renderMarkdown(const QString &text) {
     OfflineDocument document;
     document.setUndoRedoEnabled(false);
+    document.setLayoutEnabled(false);
     QFont body("Inter");
     body.setPixelSize(15);
     document.setDefaultFont(body);
     document.setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub)
                                   | QTextDocument::MarkdownNoHTML);
+    if (document.blockCount() > maxBlocks)
+        return plain(text);
+    qsizetype fragments = 0;
+    qsizetype linkChars = 0;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        const auto style = block.blockFormat();
+        if (style.indent() > maxDepth || style.intProperty(QTextFormat::BlockQuoteLevel) > maxDepth
+            || (block.textList() && block.textList()->format().indent() > maxDepth))
+            return plain(text);
+        for (auto part = block.begin(); !part.atEnd(); ++part) {
+            // Reference links share a single URL in Markdown. toHtml() would
+            // otherwise copy an arbitrarily long target into every anchor.
+            linkChars += part.fragment().charFormat().anchorHref().size();
+            if (++fragments > 4096 || linkChars > 64 * 1024)
+                return plain(text);
+        }
+    }
+    qsizetype codeBudget = CodeFormat::maxMarkup;
+    QTextCursor batch(&document);
+    batch.beginEditBlock();
     for (auto block = document.begin(); block.isValid(); block = block.next())
-        formatBlock(block);
+        formatBlock(block, codeBudget);
+    batch.endEditBlock();
     return document.toHtml();
 }
 #endif
 }
 
 QString Transcript::markdown(const QString &text) {
-    return text.isEmpty() ? QString() : renderMarkdown(text);
+    if (text.isEmpty())
+        return {};
+    if (text.size() > 128 * 1024 || text.count(u'\n') > maxBlocks)
+        return plain(text);
+    // A sparse table can allocate rows × columns during import. Keep code
+    // containing many bitwise or logical operators eligible for formatting.
+    static const QRegularExpression separator(R"(\|[ \t]*:?-+:?[ \t]*(?:\||\r?\n))");
+    if (text.count(u'|') > 1536 && text.contains(separator))
+        return plain(text);
+    return renderMarkdown(text);
 }
