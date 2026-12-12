@@ -50,3 +50,12 @@ add_executable(relay_filetree_tests filetree_tests.cpp)
 target_link_libraries(relay_filetree_tests PRIVATE relay_core Qt6::Test)
 add_test(NAME filetree COMMAND relay_filetree_tests)
 set_tests_properties(filetree PROPERTIES TIMEOUT 30)
+
+qt_add_executable(repository_ui_tests repository_ui_tests.cpp)
+target_link_libraries(repository_ui_tests PRIVATE relay_core relay_ui Qt6::Test)
+if(qt_kind STREQUAL "SHARED_LIBRARY")
+    set_property(TARGET repository_ui_tests PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+endif()
+add_test(NAME repository_ui COMMAND repository_ui_tests)
+set_tests_properties(repository_ui PROPERTIES TIMEOUT 90
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
