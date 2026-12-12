@@ -57,7 +57,7 @@ out=$(realpath -m -- "$out")
 lib="$prefix/lib/x86_64-linux-gnu"
 qt="$lib/qt6"
 [[ -r $lib/cmake/Qt6/Qt6Config.cmake ]] || fail "Qt 6 development files not found under $lib"
-for tool in readelf tar gzip sha256sum; do
+for tool in readelf tar gzip sha256sum cmp; do
     command -v "$tool" >/dev/null || fail "Missing tool: $tool"
 done
 for path in "$out/$name"{,.tar.gz,.tar.gz.sha256}; do
@@ -193,14 +193,19 @@ copy_first "$licenses/qttranslations.txt" {"$prefix",/usr}/share/doc/qt6-transla
 copy_first "$licenses/cmark-gfm.txt" {"$prefix",/usr}/share/doc/libcmark-gfm{0*,-dev}/copyright
 copy_first "$licenses/ksyntaxhighlighting.txt" {"$prefix",/usr}/share/doc/libkf6syntaxhighlighting6/copyright
 cp -L "$src/assets/relay.svg" "$bundle/share/relay/"
-cp "$src/docs/packaging.md" "$bundle/share/relay/"
+cp "$src/docs/packaging.md" "$src/docs/agents.md" "$bundle/share/relay/"
 
 # Exercise the bundle in a new home without access to build-time search paths.
 mkdir -m 700 "$stage/home" "$stage/runtime"
-env -i PATH=/usr/bin:/bin HOME="$stage/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$stage/runtime" \
-    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FATAL_WARNINGS=1 \
-    "$bundle/Relay" --snapshot "$stage/check.png" --size 1280x800
-[[ -s $stage/check.png ]] || fail 'The offline snapshot was not generated.'
+for locale in zh_CN en; do
+    env -i PATH=/usr/bin:/bin HOME="$stage/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$stage/runtime" \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FATAL_WARNINGS=1 \
+        "$bundle/Relay" --language "$locale" --snapshot "$stage/$locale.png" --size 1280x800
+    [[ -s $stage/$locale.png ]] || fail "Missing $locale snapshot."
+done
+if cmp -s "$stage/zh_CN.png" "$stage/en.png"; then
+    fail 'The English and Simplified Chinese screenshots were identical.'
+fi
 
 (
     cd "$stage"

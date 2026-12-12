@@ -1,55 +1,82 @@
 # Relay
 
-一个本地运行的多智能体桌面工作台原型。Qt 6 Quick、QML 和 C++20 实现，使用 SQLite 保存会话，不依赖 Qt WebEngine。
+Relay 是本地运行的多智能体编程工作台。打开一个项目，在多个标签里并行使用 Codex、Pi 或 ACP 程序，边看对话边审查代码。桌面端由 C++20 和 Qt Quick 实现，无需浏览器或 Qt WebEngine。
 
-![Relay 的演示会话和代码审查](docs/preview.png)
+[English](README.en.md) · [智能体配置](docs/agents.md) · [构建和测试](docs/build.md) · [Linux 打包](docs/packaging.md) · [项目结构](docs/architecture.md)
 
-## 试用
+![Relay 中文工作台，左侧是工作区，中间是对话和工具活动，右侧是变更树](docs/preview.png)
 
-已构建的 Linux 工作区可以从项目根目录运行 `./build/relay`。Linux 解压包请运行 `./bin/relay`，Windows 解压包请运行 `relay.exe`。加上 `--demo` 会使用临时内存数据库，退出后不保留这次会话。
+## 第一次使用
 
-1. 首次打开会看到一个搜索防抖的示例任务。点击右侧的文件切换 Diff，点击展开按钮阅读完整代码行。
-2. 选择「允许一次」或「拒绝」查看审批结果。演示项目只播放示例事件，不执行命令。输入「查看代码」或「运行测试」可重复体验。
-3. 点击输入框下方的智能体名称，在演示项目中创建 Codex、Pi 或 ACP 会话。可以在回复过程中切换项目或会话，返回查看各自的进度。
-4. 要使用真实 Codex，请先在终端完成 CLI 登录，点「打开本地项目」选择可信目录，再发送任务。可在设置里填写 CLI 的绝对路径与模型 ID。Windows 请指定原生 `codex.exe`。启动 GUI 时如果没有继承终端的 PATH，请直接设置可执行文件路径。
-
-**模式由所选项目决定。** 即使使用 `--demo` 启动，打开真实目录后也会进入本地模式。真实任务可能把提示和项目上下文交给配置的模型服务。默认使用只读沙箱，可在会话设置选择「项目可写」。审批策略为 `on-request`，沙箱内的操作无需逐条确认。只处理当前会话收到的命令和文件审批请求，不自动同意额外权限。
-
-## 构建和测试
-
-需要 CMake 3.22+、C++20、Qt 6.8+ 的 Quick、Quick Controls 2、SQL、SQLite 驱动、SVG 图片插件和 Qt Test。使用相同版本的 Qt 可减少平台差异，原型开发使用 Qt 6.10.2。Qt SDK 自带的 `qt-cmake` 可以替代下面第一行的 `cmake`。
+Linux 解压包中的 `Relay` 可以直接运行。请保留整个解压目录。
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --output-on-failure
+./Relay-Linux-x86_64/Relay --demo --language zh_CN
 ```
 
-| 平台 | 构建提示 |
-| --- | --- |
-| Linux | 用 GCC 或 Clang。发行版拆包时还要安装 QtQuick、Layouts、Controls、Templates、Window、Dialogs、QtQml Workerscript 和 Qt.labs.folderlistmodel 的 QML 模块。 |
-| Windows | 在与 Qt SDK 匹配的 MSVC 或 MinGW 环境构建。多配置生成器输出到 `build/Release`，可使用 `windeployqt --qmldir qml` 加上 exe 路径收集依赖。 |
-| macOS | 使用 Apple Clang 和 Qt macOS SDK。生成的 `relay.app` 可使用 `macdeployqt build/relay.app -qmldir=qml` 收集依赖。 |
+1. 在演示项目中，点右侧文件查看逐行差异。发送「运行测试」体验一次审批，发送「查看代码」查看带高亮的代码。演示项目里的操作使用预置事件。
+2. 要处理真实代码，先在终端安装、登录所需的 CLI。用左下角「添加项目」选择可信目录，或直接把目录作为启动参数传入。
+3. 打开「设置」，确认各个程序都能找到。默认从 `PATH` 查找 `codex`、`pi` 和 `acp-agent`。例如使用 OpenCode 时，把 ACP 的程序设为其可执行文件的完整路径，启动参数填 `acp`。
+4. 点击顶部的 `+` 添加智能体标签。输入 `@` 搜索项目文件，输入 `/` 查看工作台命令。文件引用以相对路径插入提示词。各标签独立保存模型、权限、草稿和会话 ID。
+5. 切换标签时任务会继续运行。左侧工作区按状态或项目分组，等待审批的标签会显示提示。通过「历史记录」搜索消息、跳到匹配位置、重开已关闭标签或恢复归档工作区。
 
-测试使用进程模拟器，不需要真实账户。覆盖分段 JSONL、中文字符拆分、会话恢复、跨会话事件隔离、连续审批、中断、错误、历史分页、文件选择器与界面交互。CTest 同时在 `build/tests` 生成四种尺寸的 PNG。也可以单独运行 `./build/relay --snapshot preview.png --size 1400x900`，截图只取演示数据。
+界面语言默认跟随系统，支持简体中文与 English。在「设置 → 界面语言」里切换后立即生效。日常模式记住偏好。真实消息、命令输出、项目名和手动修改过的标题保留原文。
+
+## 代码审查和并行开发
+
+![在本地 Git 仓库审查包含中文和空格的文件](docs/review.png)
+
+- 右栏可切换文件、未提交变更、已暂存、未暂存和会话变更。点文件打开预览，点文件行末的图标暂存或取消暂存。底部的提交历史可查看最近 80 次提交。
+- 在 Git 根目录点击「提交」，确认暂存清单后使用本机 OpenPGP 密钥签名。请先在终端配置 Git 身份、GPG 和可用的签名密钥。签名失败时提交也会失败。
+- 同一工作区的标签共享目录。两个智能体需要独立改代码时，在分支菜单中创建 Git 工作树。比如在 `atlas` 中创建 `topic/search` 分支，Relay 会在同级目录打开 `atlas-topic-search`，并为其创建独立工作区。归档不会删除 Git 文件或分支。
+- 命令标签在当前目录运行单个非交互程序，例如 `git status`。含空格的参数用双引号包裹。输入框不展开管道、环境变量或重定向。命令直接使用本机权限。
+
+## 启动选项
+
+```sh
+relay /path/to/project
+relay --demo --language en
+relay --snapshot preview.png --size 1400x900 --language zh_CN
+relay --help
+```
+
+日常模式首次打开带有标识的演示项目。打开本地目录后，侧栏和历史搜索会切换到本地项目。再次启动会激活已有窗口并转交项目目录。`--language` 支持 `system`、`zh_CN` 和 `en`。`--size` 以逻辑像素指定本次窗口大小。
+
+`--demo` 使用内存数据库和临时设置。**在其中打开真实目录后，操作会作用于本地文件**，退出时本次 Relay 历史不保留。`--snapshot` 只使用演示数据，保存截图后退出。
 
 ## 快捷键
 
-macOS 上将 Ctrl 换成 Command。
+macOS 使用 Command 对应表中的 Ctrl。
 
-| 按键 | 功能 |
+| 操作 | 按键 |
 | --- | --- |
-| Ctrl + N / Ctrl + O | 新建会话 / 打开项目 |
-| Ctrl + K / Ctrl + L | 搜索会话 / 聚焦消息框 |
-| Ctrl + B / Ctrl + Shift + D | 显示或隐藏项目栏 / 变更面板 |
-| Ctrl + , | 会话设置 |
-| Enter / Shift + Enter | 发送 / 换行 |
-| Esc | 优先关闭弹层、退出展开状态，或中断当前轮次 |
+| 打开项目、新建工作区 | Ctrl + O、Ctrl + N |
+| 同类智能体新标签、关闭标签 | Ctrl + T、Ctrl + W |
+| 下一个、上一个智能体标签 | Ctrl + Tab、Ctrl + Shift + Tab |
+| 搜索历史、聚焦输入框 | Ctrl + K、Ctrl + L |
+| 发送、换行 | Enter、Shift + Enter |
+| 显示或收起左栏、右栏 | Ctrl + B、Ctrl + Shift + D |
+| 运行命令、刷新文件和变更 | Ctrl + 反引号、F5 |
+| 设置、快捷键帮助 | Ctrl + 逗号、Ctrl + / |
+| 关闭浮层、退出预览或中断当前任务 | Esc |
 
-## 实现与范围
+## 数据和权限
 
-- 三端共用 Qt Quick Controls Basic、布局、浅色主题和内置字体。窗口小于 955 个逻辑像素时侧栏改为浮层，空间不够时收起变更面板。系统窗口边框、输入法和字形抗锯齿由平台提供。
-- `Workbench` 协调每个会话的 `Agent`、审批队列和当前消息模型。Codex 适配器每轮用 QProcess 启动 [Codex App Server](https://learn.chatgpt.com/docs/app-server)，通过标准输入输出交换 JSONL。后续轮次按保存的 thread ID 恢复。
-- 默认将项目路径、聊天记录、草稿、工具输出和最近一次 Diff 明文保存在 Qt 应用本地数据目录的 `workspace.sqlite` 中。可执行路径及上次选择由 QSettings 保存。历史首次加载 80 条，流式内容合并刷新。
-- 目前用 Qt 的 Markdown 解析和简单的 Diff 着色，未引入 cmark-gfm 或 KSyntaxHighlighting。仅 Codex 支持真实任务。Pi、ACP 为演示，未实现 Git Worktree 隔离、内置登录、导入外部历史或重启续跑。并行会话若指向同一项目，将使用同一个工作目录。
-- 内置 Inter、Noto Sans SC、JetBrains Mono 和 Lucide 字体，许可文件见 [assets/fonts](assets/fonts)。中文半粗体包含常用汉字与标点，常规体用于更广的字符覆盖。
+Relay 把项目路径、历史、草稿、工具输出和最近的会话差异明文保存在 Qt 本地应用数据目录的 `workspace.sqlite`。Linux 默认路径为 `~/.local/share/Relay/Relay/workspace.sqlite`。窗口布局、语言和 CLI 路径由 QSettings 保存。升级会在事务中迁移旧版数据。备份前先退出 Relay，另行保留各 CLI 的会话目录。
+
+智能体由本地程序启动，所选程序可能把提示词、项目内容或工具结果发送给配置的模型服务。Codex 默认请求只读沙箱与人工审批。Pi 的只读选项限制可用工具，仍可访问项目以外的数据。ACP 由外部程序管理权限，需要明确授权。详细行为见[智能体配置](docs/agents.md)。
+
+## 从源码运行
+
+准备 Qt 6.8 以上版本、CMake 3.22 以上版本、Ninja 和 C++20 编译器。运行完整测试还需要 Git。各系统依赖和启动路径见[构建说明](docs/build.md)。
+
+```sh
+cmake --preset desktop
+cmake --build --preset desktop --parallel 4
+ctest --preset desktop
+./build-desktop/relay --demo
+```
+
+Linux、Windows 和 macOS 共用 Qt Quick Controls Basic、主题、字体、布局和翻译。窗口装饰、输入法与字体抗锯齿由平台处理。本次验证覆盖 Linux，Windows 和 macOS 尚未实机测试。
+
+布局和对话节奏参考 [Paseo](https://github.com/getpaseo/paseo)。内置 Inter、Noto Sans SC、JetBrains Mono 和 Lucide，字体及图标许可见 [assets/fonts](assets/fonts)。
