@@ -80,6 +80,7 @@ QVariantMap Workbench::describe(QVariantMap row) const {
 QVariantMap Workbench::current() const {
     auto result = describe(record);
     result["draft"] = draft;
+    result["approvalRevision"] = conversations.approvalRevision(active);
     return result;
 }
 

@@ -14,6 +14,21 @@ Rectangle {
     radius: 12
     color: "#fffdf8"
     border.color: "#ebdabc"
+    component DecisionButton: ActionButton {
+        required property bool accept
+        property var heldSession: null
+        property var heldRevision
+        onPressed: {
+            heldSession = approval.desk.current.id
+            heldRevision = approval.desk.current.approvalRevision
+        }
+        onCanceled: heldSession = null
+        onClicked: {
+            if (heldSession !== null)
+                approval.desk.decide(accept, heldSession, heldRevision)
+            heldSession = null
+        }
+    }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 11
@@ -57,19 +72,19 @@ Rectangle {
                 color: T.muted
                 text: approval.desk.current.demo ? qsTr("演示不会执行真实命令") : approval.desk.current.agent
             }
-            ActionButton {
+            DecisionButton {
                 objectName: "decline"
+                accept: false
                 text: qsTr("拒绝")
                 variant: "outline"
                 enabled: !approval.desk.current.stopping
-                onClicked: approval.desk.decide(false)
             }
-            ActionButton {
+            DecisionButton {
                 objectName: "approve"
+                accept: true
                 text: approval.request.scope || qsTr("允许一次")
                 variant: "primary"
                 enabled: approval.allowed
-                onClicked: approval.desk.decide(true)
             }
         }
     }

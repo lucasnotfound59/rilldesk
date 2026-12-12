@@ -25,6 +25,24 @@ static void event(const QString &name, Object params) {
     sendMessage({{"method", name}, {"params", params}});
 }
 
+static int piConfirmations() {
+    const auto state = receive();
+    sendMessage({{"type", "response"}, {"id", state["id"]}, {"command", "get_state"},
+                 {"success", true}, {"data", Object{{"sessionId", "pi-test"}}}});
+    const auto prompt = receive();
+    sendMessage({{"type", "response"}, {"id", prompt["id"]}, {"command", "prompt"}, {"success", true}});
+    // Identical prompts must still be independently authorized.
+    for (int i = 1; i <= 2; ++i)
+        sendMessage({{"type", "extension_ui_request"}, {"id", QString::number(i)}, {"method", "confirm"},
+                     {"message", "Same action"}, {"timeout", i == 1 ? 1200 : 0}});
+    const auto response = receive();
+    if (response["type"] != "extension_ui_response" || response["id"] != "2"
+        || response["confirmed"] != (prompt["message"] == "approve"))
+        return 13;
+    sendMessage({{"type", "agent_end"}});
+    return 0;
+}
+
 // Mimic a stdio server on each host without shell scripts, credentials or network.
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
@@ -36,6 +54,8 @@ int main(int argc, char **argv) {
         QThread::sleep(10);
         return 0;
     }
+    if (app.arguments().mid(1) == QStringList{"--mode", "rpc"})
+        return piConfirmations();
     if (app.arguments().mid(1) != QStringList{"app-server", "--listen", "stdio://"})
         return 3;
     const auto hello = receive();

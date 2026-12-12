@@ -22,6 +22,7 @@ public:
     }
     bool anyRunning() const { return !runs.isEmpty(); }
     QVariantMap approval(qint64 id) const;
+    quint64 approvalRevision(qint64 session) const;
     bool start(Agent *adapter, const Turn &turn);
     void decide(bool accepted);
     void stop();
@@ -37,6 +38,7 @@ private:
     struct Run {
         Agent *adapter = nullptr;
         QVariantMap approval;
+        quint64 approvalRevision = 0;
         QHash<QString, int> index;
         QList<Message> items;
         QSet<int> dirty;
@@ -59,6 +61,7 @@ private:
     Messages timeline;
     QHash<qint64, Run> runs;
     qint64 active = 0;
+    quint64 nextApproval = 0;
     QTimer updateTimer;
     QTimer patchTimer;
     QTimer retryTimer;

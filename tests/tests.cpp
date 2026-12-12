@@ -677,6 +677,46 @@ private slots:
         QVERIFY(results.takeFirst().first().toList().isEmpty());
     }
 
+    void replacedConfirmation_data() {
+        QTest::addColumn<QString>("button");
+        QTest::newRow("approve") << QString("approve");
+        QTest::newRow("decline") << QString("decline");
+    }
+
+    void replacedConfirmation() {
+        QFETCH(QString, button);
+        Language language(false, "en");
+        Workbench desk(":memory:");
+        desk.openProject(QUrl::fromLocalFile(workspace.path()));
+        desk.addTab("Pi");
+        desk.configure("", true);
+        desk.profiles()->save("Pi", fixture);
+        QQmlApplicationEngine engine;
+        loadUi(engine, desk, language);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        window->resize(1400, 900);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QVERIFY(desk.send(button));
+        const auto detail = [&] { return desk.current()["approval"].toMap()["detail"].toString(); };
+        QTRY_COMPARE(detail(), "Same action");
+        window->grabWindow();
+        auto *action = findItem(window->contentItem(), button);
+        QVERIFY(action);
+        const auto point = action->mapToScene(action->boundingRect().center()).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
+        QVERIFY(action->property("down").toBool());
+        QSignalSpy replacement(&desk, &Workbench::currentChanged);
+        QTRY_VERIFY(!replacement.isEmpty());
+        QCOMPARE(detail(), "Same action");
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point);
+        QVERIFY(desk.current()["waiting"].toBool());
+        QVERIFY(click(window, button));
+        QTRY_VERIFY(!desk.anyRunning());
+        QCOMPARE(desk.messages()->rowCount(), 2);
+        QCOMPARE(field(desk.messages(), 1, "statusText"), button == "approve" ? "completed" : "declined");
+    }
+
     void profileAndRestore() {
         const auto db = workspace.filePath("test.sqlite");
         const auto local = QUrl::fromLocalFile(workspace.path());

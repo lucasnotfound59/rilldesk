@@ -62,7 +62,11 @@ public:
     Q_INVOKABLE void stop() { conversations.stop(); }
     Q_INVOKABLE void stopAll();
     Q_INVOKABLE bool prepareClose();
-    Q_INVOKABLE void decide(bool accepted) { conversations.decide(accepted); }
+    void decide(bool accepted) { conversations.decide(accepted); }
+    Q_INVOKABLE void decide(bool accepted, qint64 session, quint64 revision) {
+        if (session == active && revision == conversations.approvalRevision(active))
+            conversations.decide(accepted);
+    }
     Q_INVOKABLE void copy(const QString &text);
     Q_INVOKABLE QString highlight(const QString &line, const QString &path = {}) const;
     Q_INVOKABLE QString markdown(const QString &text) const;

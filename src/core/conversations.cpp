@@ -59,6 +59,11 @@ QVariantMap Conversations::approval(qint64 id) const {
     return it->approval;
 }
 
+quint64 Conversations::approvalRevision(qint64 session) const {
+    const auto it = runs.constFind(session);
+    return it == runs.cend() ? 0 : it->approvalRevision;
+}
+
 void Conversations::append(qint64 session, const Message &message) {
     if (session == active)
         timeline.append(message);
@@ -180,7 +185,10 @@ void Conversations::attach(Agent *adapter) {
             patchTimer.start();
     });
     connect(adapter, &Agent::approval, this, [this, session](const QVariantMap &request) {
-        runs[session].approval = request;
+        auto &run = runs[session];
+        run.approval = request;
+        // Identical cards can represent distinct requests, even within a turn.
+        run.approvalRevision = ++nextApproval;
         emit changed(session);
     });
     connect(adapter, &Agent::finished, this, [this, session](const QString &error, bool stopped) {
