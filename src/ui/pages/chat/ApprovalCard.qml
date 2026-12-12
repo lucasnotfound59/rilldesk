@@ -46,6 +46,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
             ActionButton {
+                objectName: "copyApproval"
                 glyph: "copy"
                 implicitHeight: 23
                 iconSize: 13
@@ -55,6 +56,7 @@ Rectangle {
         }
         PlainOutput {
             id: output
+            objectName: "approvalDetails"
             Layout.fillWidth: true
             Layout.fillHeight: true
             size: 12

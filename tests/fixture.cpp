@@ -25,6 +25,28 @@ static void event(const QString &name, Object params) {
     sendMessage({{"method", name}, {"params", params}});
 }
 
+static int acpLocation() {
+    auto respond = [](const Object &request, const Object &result) {
+        sendMessage({{"jsonrpc", "2.0"}, {"id", request["id"]}, {"result", result}});
+    };
+    respond(receive(), {{"protocolVersion", 1}, {"agentCapabilities", Object{}}});
+    respond(receive(), {{"sessionId", "acp-test"}});
+    const auto prompt = receive();
+    Object tool{{"toolCallId", "edit"}, {"title", QString(300, u'x') + " final instruction"},
+                {"locations", QJsonArray{Object{{"path", "src/示例.txt"}}}}};
+    if (prompt["params"]["prompt"][0]["text"] == "blank")
+        tool["rawInput"] = " \n\t ";
+    const QJsonArray options{Object{{"kind", "allow_once"}, {"optionId", "once"}},
+                             Object{{"kind", "reject_once"}, {"optionId", "deny"}}};
+    const Object params{{"sessionId", "acp-test"}, {"toolCall", tool}, {"options", options}};
+    sendMessage({{"jsonrpc", "2.0"}, {"method", "session/request_permission"}, {"id", 42}, {"params", params}});
+    const auto reply = receive();
+    if (reply["result"]["outcome"]["optionId"] != "deny")
+        return 15;
+    respond(prompt, {{"stopReason", "end_turn"}});
+    return 0;
+}
+
 static int piConfirmations() {
     const auto state = receive();
     sendMessage({{"type", "response"}, {"id", state["id"]}, {"command", "get_state"},
@@ -54,6 +76,8 @@ int main(int argc, char **argv) {
         QThread::sleep(10);
         return 0;
     }
+    if (app.arguments().value(1) == "--acp-location")
+        return acpLocation();
     if (app.arguments().mid(1) == QStringList{"--mode", "rpc"})
         return piConfirmations();
     if (app.arguments().mid(1) != QStringList{"app-server", "--listen", "stdio://"})

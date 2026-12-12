@@ -677,6 +677,44 @@ private slots:
         QVERIFY(results.takeFirst().first().toList().isEmpty());
     }
 
+    void approvalWithLocation_data() {
+        QTest::addColumn<QString>("input");
+        QTest::newRow("missing raw input") << QString("missing");
+        QTest::newRow("blank raw input") << QString("blank");
+    }
+
+    void approvalWithLocation() {
+        QFETCH(QString, input);
+        Language language(false, "en");
+        const auto path = workspace.filePath("acp-location-" + input + ".sqlite");
+        Workbench desk(path);
+        QQmlApplicationEngine engine;
+        loadUi(engine, desk, language);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        desk.openProject(QUrl::fromLocalFile(workspace.path()));
+        desk.addTab("ACP");
+        desk.configure("", true);
+        desk.profiles()->save("ACP", fixture, "--acp-location");
+        QVERIFY(desk.send(input));
+        QTRY_VERIFY(desk.current()["waiting"].toBool());
+        const auto expected = QString(300, u'x') + " final instruction\nsrc/示例.txt";
+        auto *body = findItem(window->contentItem(), "approvalDetails");
+        QVERIFY(body);
+        QCOMPARE(body->property("text").toString(), expected);
+        QVERIFY(click(window, "copyApproval"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), expected);
+        QVERIFY(click(window, "decline"));
+        QTRY_VERIFY(!desk.anyRunning());
+        const auto id = desk.current()["id"].toLongLong();
+        Store check(path);
+        const auto saved = check.history(id, 0, 2);
+        QCOMPARE(saved.size(), 2);
+        QCOMPARE(saved.last().state, "declined");
+        QCOMPARE(saved.last().details, expected);
+    }
+
     void replacedConfirmation_data() {
         QTest::addColumn<QString>("agent");
         QTest::addColumn<QString>("button");

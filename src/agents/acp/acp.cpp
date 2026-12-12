@@ -22,15 +22,21 @@ QJsonObject merge(QJsonObject tool, const QJsonObject &update) {
     return tool;
 }
 
-QString describeInput(const QJsonObject &tool) {
-    QStringList details;
-    const auto input = tool["rawInput"];
+QString describeInput(const QJsonValue &input) {
     if (!input.toObject().isEmpty() || !input.toArray().isEmpty())
-        details << QString::fromUtf8(QJsonDocument::fromVariant(input.toVariant()).toJson(QJsonDocument::Indented)).trimmed();
-    else if (input.isString())
-        details << input.toString();
-    for (const QJsonValue location : tool["locations"].toArray())
-        details << location["path"].toString();
+        return QString::fromUtf8(QJsonDocument::fromVariant(input.toVariant()).toJson(QJsonDocument::Indented)).trimmed();
+    return input.toString();
+}
+
+QString withLocations(const QString &operation, const QJsonArray &locations) {
+    QStringList details;
+    if (!operation.trimmed().isEmpty())
+        details << operation;
+    for (const QJsonValue location : locations) {
+        const auto path = location["path"].toString();
+        if (!path.trimmed().isEmpty())
+            details << path;
+    }
     return details.join('\n');
 }
 
@@ -228,7 +234,8 @@ void Acp::updateTool(const Object &update) {
     const bool done = status == "completed" || status == "failed";
     if (!done)
         tools.insert(id, tool);
-    const auto details = lines.isEmpty() ? describeInput(tool) : lines.join('\n');
+    const auto details = lines.isEmpty() ? withLocations(describeInput(tool["rawInput"]), tool["locations"].toArray())
+                                         : lines.join('\n');
     emit activity("tool/" + id, kind, tool["title"].toString(tr("调用工具")), details.right(32000),
                   done ? status : "running");
 }
@@ -244,8 +251,13 @@ void Acp::serverRequest(const QString &method, const QJsonValue &id, const Objec
     }
     const auto update = params["toolCall"].toObject();
     const auto tool = merge(tools.value(update["toolCallId"].toString()), update);
+    // A location names a target, but the title may be the only description
+    // of the operation. Keep it in the scrollable, copied and saved body.
+    const auto input = describeInput(tool["rawInput"]);
     const auto title = tool["title"].toString();
-    const auto detail = describeInput(tool);
+    const bool useTitle = input.trimmed().isEmpty();
+    const auto detail = withLocations(useTitle ? title : input, tool["locations"].toArray());
+    const auto heading = useTitle ? QString() : title;
     QString allow, reject;
     for (const QJsonValue option : params["options"].toArray()) {
         if (option["kind"] == "allow_once")
@@ -253,14 +265,12 @@ void Acp::serverRequest(const QString &method, const QJsonValue &id, const Objec
         else if (option["kind"] == "reject_once")
             reject = option["optionId"].toString();
     }
-    const bool identified = !title.trimmed().isEmpty() || !detail.trimmed().isEmpty();
-    const auto card = [title, detail, identified, single = !allow.isEmpty()] {
+    const bool identified = !detail.isEmpty();
+    const auto card = [heading, detail, identified, single = !allow.isEmpty()] {
         const auto reason = !identified ? tr("缺少操作详情，无法批准此请求。")
                           : !single ? tr("该程序未提供单次授权选项。") : QString();
-        // The card's header is elided. Only its scrollable body is copied and archived.
-        const bool titleOnly = detail.trimmed().isEmpty();
-        return QVariantMap{{"title", titleOnly || title.trimmed().isEmpty() ? tr("请求调用工具") : title},
-                           {"detail", titleOnly ? title : detail},
+        return QVariantMap{{"title", heading.trimmed().isEmpty() ? tr("请求调用工具") : heading},
+                           {"detail", detail},
                            {"reason", reason}, {"scope", tr("允许一次")}};
     };
     ask(id, card, !identified || allow.isEmpty() ? Object{} : selected(allow),
